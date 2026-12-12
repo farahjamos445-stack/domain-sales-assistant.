@@ -1,10 +1,47 @@
+// Never forward provider error bodies, credentials or exception text to users.
+class RankingError extends Error {}
+// Accept a single copied dotenv value. Never pass a label, partial key,
+// pasted multi-line file or unrelated configuration to the provider.
+function apiKey(raw) {
+  const key = raw
+    .trim()
+    .replace(/^GEMINI_API_KEY[ \t]*=[ \t]*/, "")
+    .replace(/^(["'])([^\r\n]+)\1$/, "$2")
+    .trim();
+  if (key.length < 20 || key.includes("...") || key.includes("…"))
+    throw new RankingError("INCOMPLETE_KEY");
+  if (/[\s\u200B-\u200F\uFEFF]/u.test(key))
+    throw new RankingError("KEY_FORMAT");
+  return key;
+}
 async function data(url, options = {}) {
   const res = await fetch(url, {
     headers: { "User-Agent": "Brainixy/1.0 (https://brainixy.com)" },
     signal: AbortSignal.timeout(9000),
     ...options,
   });
-  if (!res.ok) throw Error("provider");
+  if (!res.ok) {
+    if (!options.method) throw Error("source");
+    const error = (await res.json().catch(() => null))?.error;
+    const reason = error?.details?.find?.((d) => d.reason)?.reason;
+    if (
+      [
+        "API_KEY_INVALID",
+        "API_KEY_SERVICE_BLOCKED",
+        "API_KEY_HTTP_REFERRER_BLOCKED",
+        "SERVICE_DISABLED",
+        "API_KEY_IP_ADDRESS_BLOCKED",
+      ].includes(reason)
+    )
+      throw new RankingError(reason);
+    if (/location is not supported/i.test(error?.message))
+      throw new RankingError("REGION");
+    if (/expired|key was reported as leaked/i.test(error?.message))
+      throw new RankingError("KEY_REJECTED");
+    if (/not found|not supported for generateContent/i.test(error?.message))
+      throw new RankingError("MODEL");
+    throw new RankingError("HTTP_" + res.status);
+  }
   return res.json();
 }
 async function registry(term) {
@@ -72,7 +109,11 @@ async function rank(key, lang, term, items) {
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      signal: AbortSignal.timeout(20000),
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey(key),
+      },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
@@ -101,7 +142,7 @@ async function rank(key, lang, term, items) {
     seen.add(i);
     results.push({ ...items[i], fit });
   }
-  if (!results.length) throw Error("ranking");
+  if (!results.length) throw new RankingError("EMPTY_RANKING");
   return results.slice(0, 6);
 }
 export async function search({ term, lang }, key) {
@@ -120,16 +161,27 @@ export async function search({ term, lang }, key) {
       return true;
     })
     .slice(0, 18);
+  let reason;
   if (key && items.length) {
     try {
       return {
         engine: "gemini",
         items: await rank(key, lang, term, items),
       };
-    } catch {}
+    } catch (error) {
+      reason =
+        error instanceof RankingError
+          ? error.message
+          : error?.name === "TimeoutError"
+            ? "TIMEOUT"
+            : error instanceof SyntaxError
+              ? "RESPONSE_FORMAT"
+              : "UNAVAILABLE";
+    }
   }
   return {
     engine: key ? "unavailable" : "public",
+    reason,
     items: items.slice(0, 10).map((item) => ({
       ...item,
       fit:

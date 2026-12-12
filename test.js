@@ -83,10 +83,39 @@ async function research() {
     const basic = await search(args);
     assert.equal(calls, 2);
     assert.equal(basic.items.length, 1);
-    const ai = await search(args, "test");
+    const fakeKey = "not-a-real-credential-for-tests";
+    const normalFetch = global.fetch;
+    global.fetch = async (url, opts) => {
+      if (opts.method === "POST")
+        assert.equal(opts.headers["x-goog-api-key"], fakeKey);
+      return normalFetch(url, opts);
+    };
+    const ai = await search(args, ' GEMINI_API_KEY="' + fakeKey + '" ');
     assert.equal(ai.engine, "gemini");
     assert.equal(ai.items.length, 1);
     assert.equal(ai.items[0].fit, "A page for panels.");
+    assert.equal((await search(args, "...1234")).reason, "INCOMPLETE_KEY");
+    assert.equal(
+      (await search(args, fakeKey + "\nOTHER=abc")).reason,
+      "KEY_FORMAT",
+    );
+    global.fetch = async (url, opts) =>
+      opts.method === "POST"
+        ? Response.json(
+            {
+              error: {
+                message: fakeKey,
+                details: [{ reason: "API_KEY_INVALID" }],
+              },
+            },
+            { status: 400 },
+          )
+        : normalFetch(url, opts);
+    const fallback = await search(args, fakeKey);
+    assert.equal(fallback.engine, "unavailable");
+    assert.equal(fallback.reason, "API_KEY_INVALID");
+    assert.equal(fallback.items.length, 1);
+    assert.equal(JSON.stringify(fallback).includes(fakeKey), false);
     global.fetch = async () => {
       throw Error("offline");
     };
