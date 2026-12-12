@@ -138,3 +138,36 @@ assert.equal(hasPrice("Discuss 123.com", "123.com"), false);
 const a = { company: "ABC", detail: "Group" },
   b = { company: "Solar Systems", detail: "US" };
 assert.equal(require("./app").rankLocal([a, b], "solarhub.com")[0], b);
+
+const { activitySeries, detectSector } = require("./app");
+const sectors = require("./supabase/functions/prospects/sectors.json");
+assert.equal(detectSector("fintechmarket.com", sectors), "Fintech");
+assert.equal(detectSector("solarhub.com", sectors), "Solar energy");
+assert.equal(
+  detectSector("ابحث عن شَرِكات الطاقة الشّمسيّة", sectors),
+  "Solar energy",
+);
+assert.equal(detectSector("سوّق لي هذا الدومين", sectors), "");
+assert.equal(detectSector("unknown.test", sectors), "");
+const now = new Date(2026, 0, 2, 12);
+const dated = (day) => ({
+  created_at: new Date(2026, 0, day, 0, 1).toISOString(),
+});
+const series = activitySeries(
+  [
+    dated(-1),
+    dated(0),
+    dated(2),
+    dated(2),
+    dated(3),
+    { created_at: "invalid" },
+  ],
+  3,
+  now,
+);
+assert.deepEqual(series, [
+  { date: "2025-12-31", count: 1 },
+  { date: "2026-01-01", count: 0 },
+  { date: "2026-01-02", count: 2 },
+]);
+assert.equal(activitySeries([], 30, now).length, 30);

@@ -72,8 +72,69 @@ const esc = (s) =>
         c
       ],
   );
+function localDateKey(date) {
+  return new Date(+date - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+function activitySeries(records, days, now = new Date()) {
+  const values = new Map();
+  for (let i = days - 1; i >= 0; i--) {
+    const date = new Date(now);
+    date.setDate(date.getDate() - i);
+    values.set(localDateKey(date), 0);
+  }
+  for (const row of records) {
+    const date = new Date(row.created_at);
+    if (!Number.isFinite(+date)) continue;
+    const key = localDateKey(date);
+    if (values.has(key)) values.set(key, values.get(key) + 1);
+  }
+  return Array.from(values, ([date, count]) => ({ date, count }));
+}
+function detectSector(text, sectors) {
+  const normalized = text
+    .toLowerCase()
+    .replace(/[ً-ٟ]/g, "")
+    .replace(/[إأآ]/g, "ا");
+  const aliases = {
+    "Solar energy": ["solar", "شمس"],
+    "Real estate": ["realty", "property", "عقار"],
+    "Artificial intelligence": ["ذكاء اصطناعي", "الذكاء الاصطناعي"],
+    Technology: ["tech", "تقنية", "تكنولوجيا"],
+    Ecommerce: ["متجر", "shop"],
+    Travel: ["سفر", "trips"],
+    Coffee: ["قهوة", "cafe"],
+    Education: ["تعليم", "learn"],
+    Health: ["صحة", "medical"],
+    Finance: ["تمويل"],
+    "Digital marketing": ["تسويق رقمي"],
+    Software: ["برمجيات"],
+    "Cloud computing": ["cloud", "سحابة"],
+    Fashion: ["ازياء"],
+  };
+  const matches = Object.entries(sectors)
+    .flatMap(([en, ar]) =>
+      [en.toLowerCase(), ar, ...(aliases[en] || [])].map((word) => [
+        word.replace(/[إأآ]/g, "ا"),
+        en,
+      ]),
+    )
+    .sort((a, b) => b[0].length - a[0].length);
+  return matches.find(([word]) => normalized.includes(word))?.[1] || "";
+}
+
 if (typeof module !== "undefined")
-  module.exports = { rankLocal, offer, hasPrice, domainPattern, safeUrl, esc };
+  module.exports = {
+    activitySeries,
+    detectSector,
+    rankLocal,
+    offer,
+    hasPrice,
+    domainPattern,
+    safeUrl,
+    esc,
+  };
 if (typeof document !== "undefined") {
   const db = supabase.createClient(
     "https://bunjegrhsvctkjdqvooq.supabase.co",
@@ -85,7 +146,7 @@ if (typeof document !== "undefined") {
   let lang = localStorage.getItem("brainixy-lang") === "en" ? "en" : "ar",
     user = null,
     page = "home",
-    mode = "login",
+    mode = "landing",
     busy = false,
     timer,
     results = null,
@@ -102,7 +163,7 @@ if (typeof document !== "undefined") {
   const words = {
     home: ["نظرة عامة", "Overview"],
     domains: ["الدومينات", "Domains"],
-    research: ["وكيل البحث", "Buyer research"],
+    research: ["وكيل التسويق", "AI agent"],
     leads: ["العملاء", "Leads"],
     offers: ["العروض", "Offers"],
     negotiations: ["المفاوضات", "Negotiations"],
@@ -127,6 +188,17 @@ if (typeof document !== "undefined") {
   };
   const label = (k) => (words[k] ? t(...words[k]) : esc(k));
   const paths = {
+    sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5M18.5 18.5 20 20M4 20l1.5-1.5M18.5 5.5 20 4",
+    moon: "M21 13a9 9 0 1 1-10-10 8 8 0 0 0 10 10",
+    arrow: "M3 12h17M14 5l7 7-7 7",
+    back: "M21 12H4M10 5l-7 7 7 7",
+    play: "M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0M10 8l6 4-6 4Z",
+    target:
+      "M21 12a9 9 0 1 1-9-9M17 12a5 5 0 1 1-5-5M12 12l8-8M17 7V4l3-3v3h3l-3 3z",
+    chart: "M3 3v18h18M7 16v-4m6 4V8m6 8V4",
+    code: "M6 7l-5 5 5 5M18 7l5 5-5 5M14 4l-4 16",
+    send: "M21 3 3 10l8 3 3 8zM11 13 21 3",
+    download: "M4 16v5h16v-5M12 3v12m-5-5 5 5 5-5",
     home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     domains:
       "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18",
@@ -142,10 +214,149 @@ if (typeof document !== "undefined") {
   };
   const icon = (k) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`;
-  const brand = '<div class="brand"><img src="mark.svg" alt="">Brainixy</div>';
+  const brand =
+    '<span class="brand"><img src="mark.svg" alt="" width="43" height="43">Brainixy</span>';
+  function themeButton() {
+    const dark = document.documentElement.dataset.theme === "dark";
+    return `<button type="button" data-action="theme" class="theme iconOnly" aria-label="${dark ? t("الوضع الفاتح", "Light mode") : t("الوضع الليلي", "Dark mode")}">${icon(dark ? "sun" : "moon")}</button>`;
+  }
+  const language = () =>
+    btn("language", t("EN", "عربي"), "", "language", "domains");
+  function globe() {
+    return `<div class="world" aria-hidden="true" dir="ltr"><img src="globe.webp" fetchpriority="high" alt="" width="780" height="660"><span class="com">${icon("domains")}.com</span><span class="ai">${icon("research")}.ai</span><span class="io">${icon("code")}.io</span></div>`;
+  }
+  let tour = 0;
+  function publicHeader() {
+    return `<header class="publicHeader"><div class="wrap row">${btn("landing", brand, "", "logo")}
+    <nav>${[
+      ["top", t("الرئيسية", "Home")],
+      ["features", t("المزايا", "Features")],
+      ["how", t("كيف يعمل؟", "How it works")],
+      ["faq", t("الأسئلة الشائعة", "FAQ")],
+    ]
+      .map(([id, txt]) => btn("jump", txt, id, "link"))
+      .join("")}</nav>
+    <div class="flex controls">${themeButton()}${language()}${btn("mode", label("login"), "login", "signIn")}</div></div></header>`;
+  }
+  function landing() {
+    const features = [
+      [
+        "domains",
+        t("إدارة الدومينات", "Domain portfolio"),
+        t(
+          "تابع حالة كل دومين وفرص بيعه.",
+          "See the status and leads for each domain.",
+        ),
+      ],
+      [
+        "target",
+        t("اكتشاف المشترين", "Buyer discovery"),
+        t(
+          "اعثر على شركات تناسب مجالك.",
+          "Find companies that match your sector.",
+        ),
+      ],
+      [
+        "offers",
+        t("عروض مخصّصة", "Tailored offers"),
+        t("جهّز رسالة تناسب كل شركة.", "Draft a personal pitch for each lead."),
+      ],
+      [
+        "chart",
+        t("تتبّع المفاوضات", "Deal tracking"),
+        t(
+          "نظّم الردود ومواعيد المتابعة.",
+          "Keep track of replies and follow-ups.",
+        ),
+      ],
+    ];
+    const steps = [
+      [
+        t("أضف دومينك", "Add your domain"),
+        t(
+          "ابدأ بالاسم فقط. يمكنك إضافة رابط الشراء وتحديث حالة الدومين لاحقًا.",
+          "Start with a domain name. You can add a purchase link and update availability later.",
+        ),
+        "domains",
+        "SolarNest.example",
+        label("available"),
+      ],
+      [
+        t("ابحث عن مشترين", "Find potential buyers"),
+        t(
+          "اختر القطاع مع الوكيل، ثم راجع مصادر الترشيحات واحفظ الشركات المناسبة.",
+          "Choose a sector with your agent. Check the sources and save promising companies.",
+        ),
+        "research",
+        "Helio Studio",
+        t("الطاقة الشمسية", "Solar energy"),
+      ],
+      [
+        t("راجع عرضك", "Review your offer"),
+        t(
+          "عدّل المسودة، وانسخها عند الموافقة عليها، وحدّد موعدًا للمتابعة.",
+          "Edit the draft, copy it when approved and schedule your next follow-up.",
+        ),
+        "offers",
+        t(
+          "فرصة امتلاك SolarNest.example",
+          "Domain opportunity · SolarNest.example",
+        ),
+        label("draft"),
+      ],
+    ];
+    const faqs = [
+      [
+        t("كيف يختار الوكيل الشركات؟", "How does the agent find buyers?"),
+        t(
+          "يبحث باسم القطاع في ويكيبيديا وسجل GLEIF. يمكنك اختيار Gemini لترتيب النتائج، أو ترتيبها محليًا بكلمات الدومين. الترشيح لا يعني أن الشركة طلبت الشراء.",
+          "It searches Wikipedia and GLEIF by sector. Choose Gemini ranking or local keyword matching. A suggestion does not indicate buying interest.",
+        ),
+      ],
+      [
+        t("هل تُرسل الرسائل تلقائيًا؟", "Are messages sent automatically?"),
+        t(
+          "لا. كل عرض مسودة تراجعها وتنسخها بنفسك. يمكنك تسجيل التواصل بعد حصوله خارج المنصة.",
+          "No. Review and copy your draft yourself. Log a contact only after it happens outside Brainixy.",
+        ),
+      ],
+      [
+        t("ما الذي يطّلع عليه Gemini؟", "What does Gemini see?"),
+        t(
+          "عند تفعيله، يحصل على القطاع واللغة والنتائج العامة. لا نرسل اسم الدومين أو نص المحادثة أو بيانات العملاء المحفوظة.",
+          "When enabled, it receives the sector, language and public results. Your domain, chat text and saved customer records are excluded.",
+        ),
+      ],
+      [
+        t("كم مرة أستطيع البحث؟", "How often can I search?"),
+        t(
+          "لكل حساب ١٢ عملية بحث يوميًا. عند تعذّر استخدام Gemini، يعرض الوكيل نتائج المصادر العامة بترتيب محلي.",
+          "Each account has 12 searches per day. If Gemini is unavailable, the agent ranks public results locally.",
+        ),
+      ],
+    ];
+    const step = steps[tour];
+    return `<div class="public" id="top">${publicHeader()}
+      <main><div class="stage"><div class="wrap pitch">
+       <div class="copy"><span class="eyebrow">${icon("research")}${t("وكيل تسويق مدعوم بـ Gemini", "Marketing agent powered by Gemini")}</span>
+       <h1>${t("سوّق دوميناتك", "Market domains")}<br><em>${t("بالذكاء الاصطناعي", "with AI")}</em></h1>
+       <p>${t("اكتشف المشترين المحتملين، وجهّز عروضًا مخصّصة، وتابع مفاوضاتك من مكان واحد.", "Discover potential buyers, craft personalized offers and track every negotiation in one place.")}</p>
+       <div class="flex heroActions">${btn("mode", t("ابدأ مجانًا", "Start for free") + icon("arrow"), "signup", "primary")}${btn("jump", t("كيف يعمل؟", "How it works"), "how", "outline", "play")}</div>
+       </div>${globe()}</div></div>
+       <div class="wrap features" id="features">${features.map(([ico, title, txt], i) => `<article class="feature tone${i}"><i>${icon(ico)}</i><div><h3>${title}</h3><p>${txt}</p></div></article>`).join("")}</div>
+       <div class="wrap how" id="how"><div><h2>${t("كيف يعمل Brainixy؟", "How Brainixy works")}</h2>
+       <div class="steps">${steps.map(([title, desc], i) => `<button data-action="tour" data-id="${i}" aria-pressed="${tour === i}"><span>0${i + 1}</span><span>${title}${tour === i ? `<small>${desc}</small>` : ""}</span></button>`).join("")}</div></div>
+       <div class="example"><div class="sample"><div class="row"><b>${icon(step[2])}${step[0]}</b><small>${t("مثال توضيحي", "Example")}</small></div>
+       <div class="row"><bdi>${step[3]}</bdi><span class="badge">${step[4]}</span></div>
+       <p>${tour === 0 ? t("إدارة الدومينات ومتابعة حالتها من لوحة واحدة.", "Manage your domains and availability in one dashboard.") : tour === 1 ? t("قد يناسب الاسم صفحة لحلول الطاقة الشمسية المنزلية.", "The name could fit a landing page for residential solar.") : t("مرحبًا فريق Helio Studio، هل يناسبكم مناقشة نقل ملكية الدومين؟", "Hello Helio Studio, would you be open to discussing a domain transfer?")}</p>
+       ${tour === 2 ? btn("mode", t("ابدأ مجانًا", "Start for free"), "signup", "primary") : btn("tour", t("التالي", "Next") + icon("arrow"), tour + 1, "primary")}</div></div></div>
+       <div class="wrap faq" id="faq"><h2>${t("الأسئلة الشائعة", "Frequently asked questions")}</h2>${faqs.map(([q, a]) => `<details><summary>${q}${icon("add")}</summary><p>${a}</p></details>`).join("")}</div></main>
+       <footer class="wrap row">${brand}${btn("jump", t("العودة للأعلى", "Back to top"), "top", "link")}</footer></div>`;
+  }
+
   const btn = (action, txt, id = "", cls = "", ico = "") =>
     `<button type="button" data-action="${action}" data-id="${esc(id)}" class="${cls}">${ico ? icon(ico) : ""}${txt}</button>`;
-  const locale = () => btn("language", t("English", "العربية"));
+
   const submit = (txt) =>
     `<button class="primary">${txt || t("حفظ", "Save")}</button>`;
   const input = (name, title, value = "", type = "text", attrs = "") =>
@@ -168,7 +379,7 @@ if (typeof document !== "undefined") {
   const item = (name, info, right) =>
     `<div class="row item"><div><b><bdi>${esc(name)}</bdi></b><small>${info}</small></div>${right}</div>`;
   const filtered = (s) =>
-    `<div class="stack">${input("filter", t("بحث", "Search"), "", "search", 'class="filter"')} ${s}</div>`;
+    `<div class="stack">${input("filter", t("بحث", "Search"), "", "search", 'class="filter"')} ${s}<p class="noResults" role="status" ${s ? "hidden" : ""}>${t("لا توجد سجلات لعرضها.", "No records to show.")}</p></div>`;
   function message(txt, bad = false) {
     clearTimeout(timer);
     toast.textContent = txt;
@@ -181,11 +392,13 @@ if (typeof document !== "undefined") {
   }
   function login() {
     const signup = mode === "signup";
-    return `<div class="auth"><div class="story">${brand}<img src="orbit.svg" alt=""><div><h1>${t("من اسم دومين إلى فرصة بيع", "Turn domain names into opportunities")}</h1><p>${t("اكتشف شركات مناسبة، وجهّز عروضك، وتابع كل مفاوضة من مكان واحد.", "Find relevant companies, prepare offers and track each conversation in one place.")}</p></div></div>
- <main>${locale()}<div class="login"><h1>${signup ? t("إنشاء حسابك", "Create your account") : t("مرحبًا بعودتك", "Welcome back")}</h1><p>${signup ? t("أكّد بريدك الإلكتروني للبدء.", "Confirm your email address to get started.") : t("سجّل الدخول لإدارة محفظة الدومينات.", "Sign in to manage your domain portfolio.")}</p>
+    return `<div class="public auth">${publicHeader()}<main class="wrap columns">
+    <section class="login stack">${btn("landing", t("الرئيسية", "Home"), "", "link", "back")}
+    <div><h1>${signup ? t("أنشئ حسابك", "Create your account") : t("مرحبًا بعودتك", "Welcome back")}</h1><p>${signup ? t("أكّد بريدك الإلكتروني للبدء.", "Confirm your email address to get started.") : t("سجّل الدخول لإدارة محفظة الدومينات.", "Sign in to manage your domain portfolio.")}</p></div>
  <div class="tabs">${["login", "signup"].map((k) => btn("mode", label(k), k, mode === k ? "on" : "")).join("")}</div>
- <form id="auth">${input("email", t("البريد الإلكتروني", "Email address"), "", "email", 'required autocomplete="email" placeholder="name@company.com"')}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${submit(label(mode))}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></div></main></div>`;
+ <form id="auth" class="stack">${input("email", t("البريد الإلكتروني", "Email address"), "", "email", 'required autocomplete="email" placeholder="name@company.com"')}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${submit(label(mode))}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></section>${globe()}</main></div>`;
   }
+
   function active() {
     return data.domains.filter((d) =>
       ["available", "reserved"].includes(d.status),
@@ -198,10 +411,7 @@ if (typeof document !== "undefined") {
     );
   }
   function today() {
-    let now = new Date();
-    return new Date(+now - now.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 10);
+    return localDateKey(new Date());
   }
   function scheduled() {
     return data.leads
@@ -227,17 +437,67 @@ if (typeof document !== "undefined") {
       empty("due", t("لا توجد متابعات مجدولة", "No follow-ups scheduled"))
     );
   }
-  function home() {
-    let first = !active().length;
-    return `<div class="hero"><img src="orbit.svg" alt=""><div><h1>${first ? t("ابدأ بمحفظة الدومينات", "Build your portfolio") : t("اكتشف مشترين محتملين", "Find prospective buyers")}</h1><p>${first ? t("أضف دومينًا لبدء البحث عن الشركات المناسبة له.", "Add a domain to start researching potential buyers.") : t("اختر مجالًا وشاهد الشركات المرشحة ومصادرها.", "Select a sector and review companies with their sources.")}</p>${btn("go", first ? t("إضافة دومين", "Add domain") : label("research"), first ? "domains" : "research", "bright", first ? "add" : "research")}</div></div>
- <div class="stats">${["domains", "leads", "offers", "due"].map((k) => `<button data-action="go" data-id="${k}"><span class="row">${k === "due" ? t("المستحقة", "Due now") : label(k)}${icon(k)}</span><strong>${k === "due" ? scheduled().filter((l) => l.follow_up <= today()).length : data[k].length}</strong></button>`).join("")}</div>
- <div class="columns"><section><div class="row"><h3>${t("أحدث الدومينات", "Latest domains")}</h3>${btn("go", t("عرض الكل", "View all"), "domains", "link")}</div>${
-   data.domains
-     .slice(0, 5)
-     .map((d) => item(d.name, "", badge(d.status)))
-     .join("") || empty("domains", t("لم تضف أي دومين بعد", "No domains yet"))
- }</section><section><div class="row"><h3>${t("جدول المتابعة", "Follow-up schedule")}</h3>${btn("go", t("عرض الكل", "View all"), "due", "link")}</div>${dueList(scheduled().slice(0, 5))}</section></div>`;
+  let metric = "leads",
+    period = 7,
+    offerTab = "all";
+  function chart() {
+    const series = activitySeries(data[metric], period);
+    const total = series.reduce((a, b) => a + b.count, 0);
+    const max = Math.max(2, ...series.map((x) => x.count)),
+      peak = Math.ceil(max / 2) * 2;
+    const positions = series.map(({ count }, i) => [
+      20 + (i * 600) / (period - 1),
+      165 - (140 * count) / peak,
+    ]);
+    const points = positions.map((p) => p.join(",")).join(" ");
+    return `<section class="activity stack"><div class="row"><h3>${t("نشاط المحفظة", "Portfolio activity")}</h3>
+    <select aria-label="${t("الفترة", "Period")}" id="period">${[7, 30].map((n) => `<option value="${n}" ${period === n ? "selected" : ""}>${t("آخر " + n + " أيام", "Last " + n + " days")}</option>`).join("")}</select></div>
+    <div class="flex miniTabs">${["leads", "offers", "domains", "negotiations"].map((k) => btn("metric", label(k), k, k === metric ? "on" : "")).join("")}</div>
+    <div><strong class="big">${total}</strong> <small>${t("إجمالي الإضافات خلال الفترة", "Total added during this period")}</small></div>
+    <div class="graph" dir="ltr"><svg viewBox="0 0 640 180" role="img" aria-label="${label(metric)} · ${total}">
+    <defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>
+    ${[0, 1, 2].map((i) => `<path d="M20 ${165 - i * 70}h600" stroke="var(--line)" stroke-dasharray="4 4"/><text x="0" y="${169 - i * 70}" fill="var(--muted)" font-size="15">${(peak * i) / 2}</text>`).join("")}
+    <polygon points="20,165 ${points} 620,165" fill="url(#fill)"/><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+    ${positions.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="5" stroke="currentColor" stroke-width="3" fill="var(--card)"><title>${series[i].date} · ${series[i].count}</title></circle>`).join("")}</svg>
+    <div class="row">${series
+      .filter(
+        (_, i) =>
+          i === period - 1 ||
+          (i % Math.ceil(period / 5) === 0 && i < period - 3),
+      )
+      .map((d) => `<small>${d.date.slice(5).replace("-", "/")}</small>`)
+      .join("")}</div></div></section>`;
   }
+  function pipeline() {
+    const states = [
+      "new",
+      "contacted",
+      "negotiating",
+      "won",
+      "lost",
+      "blocked",
+    ];
+    return `<section class="stack"><h3>${t("مراحل التواصل", "Buyer pipeline")}</h3>${states
+      .map((s, i) => {
+        const count = data.leads.filter((l) => l.status === s).length;
+        return `<div class="bar tone${i % 4}"><div class="row"><span>${label(s)}</span><strong>${count}</strong></div><progress max="${Math.max(1, data.leads.length)}" value="${count}" aria-label="${label(s)}"></progress></div>`;
+      })
+      .join("")}</section>`;
+  }
+  function home() {
+    const first = !active().length;
+    return `<div class="hero row"><div><h1>${first ? t("ابدأ بمحفظة الدومينات", "Build your portfolio") : t("من هو المشتري المناسب؟", "Who could buy your domain?")}</h1><p>${first ? t("أضف دومينًا ليبدأ الوكيل بمساعدتك في البحث عن مشترين.", "Add a domain to start researching prospective buyers.") : t("اختر دومينًا ودع الوكيل يقترح شركات مناسبة من المصادر العامة.", "Pick a domain to find relevant companies from public sources.")}</p>${btn("go", first ? t("إضافة دومين", "Add domain") : t("تحدّث مع الوكيل", "Chat with the agent"), first ? "domains" : "research", "primary", first ? "add" : "research")}</div><img src="globe.webp" alt=""></div>
+    <div class="stats">${["domains", "leads", "offers", "due"].map((k, i) => `<button class="tone${i}" data-action="go" data-id="${k}"><i>${icon(k)}</i><span>${k === "due" ? t("متابعات مستحقة", "Due now") : label(k)}<strong>${k === "due" ? scheduled().filter((l) => l.follow_up <= today()).length : data[k].length}</strong></span></button>`).join("")}</div>
+    <div class="columns charts">${chart()}${pipeline()}</div>
+    <div class="columns"><section><div class="row"><h3>${t("أحدث الدومينات", "Latest domains")}</h3>${btn("go", t("عرض الكل", "View all"), "domains", "link")}</div>${
+      data.domains
+        .slice(0, 5)
+        .map((d) => item(d.name, "", badge(d.status)))
+        .join("") ||
+      empty("domains", t("لم تضف أي دومين بعد", "No domains yet"))
+    }</section><section><div class="row"><h3>${t("جدول المتابعة", "Follow-up schedule")}</h3>${btn("go", t("عرض الكل", "View all"), "due", "link")}</div>${dueList(scheduled().slice(0, 5))}</section></div>`;
+  }
+
   const domainSelect = (selected) =>
     choose(
       "domain_name",
@@ -247,49 +507,271 @@ if (typeof document !== "undefined") {
     );
   const needDomain = () =>
     `<section>${empty("domains", t("أضف دومينًا متاحًا أولًا", "Add an available domain first"))}${btn("go", label("domains"), "domains")}</section>`;
-  function domains() {
-    const url = (d) =>
-      input(
-        "purchase_url",
-        t("رابط الشراء الاختياري", "Optional purchase URL"),
-        d?.purchase_url,
-        "url",
-        'maxlength="500"',
-      );
-    return (
-      `<section><h2>${t("إضافة دومين", "Add domain")}</h2><form id="domain" class="fields">${input("name", t("اسم الدومين", "Domain name"), "", "text", 'required maxlength="253" placeholder="example.com"')}${url()}${submit(t("إضافة", "Add"))}</form></section>` +
-      filtered(
-        data.domains
-          .map(
-            (d) =>
-              `<section data-search="${esc(d.name)}"><div class="row"><h3>${esc(d.name)}</h3>${badge(d.status)}</div>${link(d.purchase_url, t("رابط الشراء", "Purchase URL"))}<details><summary>${t("تعديل", "Edit")}</summary><form class="fields" data-domain="${d.id}">${status(["available", "reserved", "sold", "archived"], d.status)}${url(d)}${submit()}</form></details></section>`,
-          )
-          .join(""),
-      )
+  function domainCard(d, i) {
+    const leads = data.leads.filter((l) => l.domain_name === d.name).length;
+    const offers = data.offers.filter((o) => o.domain_name === d.name).length;
+    return `<section class="domainCard tone${i % 4} stack" data-search="${esc(d.name)}">
+      <div class="row"><i>${icon("domains")}</i>${badge(d.status)}</div>
+      <h3 dir="ltr">${esc(d.name)}</h3>
+      <div class="row">${["leads", "offers"].map((k, n) => btn("related", label(k) + " <strong>" + (n ? offers : leads) + "</strong>", k + "|" + d.name, "link")).join("")}</div>
+      ${link(d.purchase_url, t("رابط الشراء", "Purchase URL"))}
+      ${["available", "reserved"].includes(d.status) ? btn("market", t("سوّق الدومين", "Market domain"), d.name, "outline", "research") : ""}
+      <details><summary>${t("تعديل", "Edit")}</summary><form class="stack" data-domain="${d.id}">${status(["available", "reserved", "sold", "archived"], d.status)}${purchase(d)}${submit()}</form></details>
+    </section>`;
+  }
+  const purchase = (d) =>
+    input(
+      "purchase_url",
+      t("رابط الشراء الاختياري", "Optional purchase URL"),
+      d?.purchase_url,
+      "url",
+      'maxlength="500"',
     );
+  function domains() {
+    return `<section class="stack"><h3>${t("إضافة دومين", "Add domain")}</h3><form id="domain" class="inlineFields">${input("name", t("اسم الدومين", "Domain name"), "", "text", 'required maxlength="253" placeholder="example.com"')}${purchase()}${submit(t("إضافة", "Add"))}</form></section>
+    ${data.domains.length ? filtered('<div class="portfolio">' + data.domains.map(domainCard).join("") + "</div>") : empty("domains", t("ستجد دوميناتك هنا بعد إضافتها", "Add a domain to see it here"))}`;
+  }
+  let selectedDomain = "",
+    selectedSector = "",
+    chat = [],
+    consent = false,
+    useAI = false;
+  function pickDomain(name) {
+    selectedDomain = name;
+    selectedSector = detectSector(name, sectors);
+    chat = [];
+    results = null;
   }
   function research() {
     if (!active().length) return needDomain();
+    if (!active().some((d) => d.name === selectedDomain))
+      pickDomain(active()[0].name);
     const saved = new Set(
       data.leads.map((l) => l.company.toLowerCase().replace(/\s/g, "")),
     );
-    return `<section><h2>${t("البحث عن مشترين", "Research potential buyers")}</h2><p>${t("اختر القطاع الأقرب لاسم الدومين. تحقّق من المصدر قبل إضافة أي شركة. الترشيح لا يعني اهتمامًا بالشراء.", "Choose a sector that matches your domain. Check the source before adding a lead. Results do not imply buying interest.")}</p>
- <form id="research" class="fields">${domainSelect(results?.domain)}${choose(
-   "term",
-   t("القطاع", "Sector"),
-   Object.entries(sectors).map(([en, ar]) => [en, t(ar, en)]),
-   results?.term,
- )}
- <label class="check full"><input type="checkbox" name="consent" required>${t("أوافق على البحث باسم القطاع فقط في ويكيبيديا وGLEIF.", "Search Wikipedia and GLEIF using the sector name only.")}</label>
- <label class="check full"><input type="checkbox" name="ai">${t("السماح لـ Gemini بترتيب النتائج العامة عند توفره. قد تستخدم Google المدخلات لتحسين خدماتها.", "Allow Gemini to rank public results when available. Google may use inputs to improve its services.")}</label>
- ${submit(t("بدء البحث", "Find companies"))}<small>${t("١٢ عملية بحث يوميًا لكل حساب. لا تُرسل بيانات عملائك أو اسم الدومين.", "12 searches per account daily. Customer records and domain names stay private.")}</small></form></section>
- ${
-   results
-     ? `<section><h3>${esc(results.domain)} · ${esc(t(sectors[results.term], results.term))}</h3><small>${results.engine === "gemini" ? t("مرتبة باستخدام Gemini", "Ranked by Gemini") : t("ترتيب محلي حسب كلمات الدومين، بدون Gemini", "Locally ranked by domain keywords, without Gemini")}</small>
- ${results.items.map((r, i) => item(r.company, esc(r.detail) + " · " + link(r.url, r.source) + "<br>" + esc(r.fit), saved.has(r.company.toLowerCase().replace(/\s/g, "")) ? t("محفوظ", "Saved") : btn("addLead", t("إضافة عميل", "Add lead"), i))).join("") || empty("research", t("لم نجد نتائج. جرّب قطاعًا آخر.", "No results. Try another sector."))}</section>`
-     : ""
- }`;
+
+    const intro = t(
+      "أهلًا! أقدر أبحث عن مشترين محتملين أو أراجع معك عروض هذا الدومين.",
+      "Hi! I can research prospective buyers or review offers for this domain.",
+    );
+    return `<section class="stack agent"><div class="row"><h3 class="flex"><i>${icon("research")}</i>${t("وكيل Brainixy", "Brainixy agent")}</h3>${btn("clearChat", t("محادثة جديدة", "New chat"), "", "link", "add")}</div>
+    <form id="research" class="stack">
+    <div class="fields">${domainSelect(selectedDomain)}${choose("term", t("القطاع", "Sector"), [["", t("اختر قطاعًا", "Choose a sector")], ...Object.entries(sectors).map(([en, ar]) => [en, t(ar, en)])], selectedSector).replace(" required", "")}</div>
+    <div role="log" class="thread">
+    <div class="reply">${intro} <bdi>${esc(selectedDomain)}</bdi>
+    <div>${t("اختر القطاع من القائمة أو اذكره في رسالتك.", "Select a sector or mention it in your message.")}</div></div>
+    ${chat.map((entry) => `<p class="${entry.role}" dir="auto">${esc(entry.text)}</p>`).join("")}
+    ${
+      results
+        ? `<div class="matches"><b>${esc(results.domain)} · ${esc(t(sectors[results.term], results.term))}</b><div class="subtle">${results.engine === "gemini" ? t("مرتبة باستخدام Gemini", "Ranked by Gemini") : t("ترتيب محلي حسب كلمات الدومين، بدون Gemini", "Locally ranked by domain keywords, without Gemini")}</div>
+    <small>${t("راجع المصدر. الترشيح لا يعني اهتمام الشركة بالشراء.", "Check the source. A suggestion does not imply buying interest.")}</small>
+    ${results.items.map((r, i) => item(r.company, esc(r.detail) + " · " + link(r.url, r.source) + "<br>" + esc(r.fit), saved.has(r.company.toLowerCase().replace(/\s/g, "")) ? t("محفوظ", "Saved") : btn("addLead", t("إضافة عميل", "Add lead"), i))).join("") || empty("research", t("لم نجد نتائج. جرّب قطاعًا آخر.", "No results. Try another sector."))}</div>`
+        : ""
+    }
+    </div>
+    <div class="flex prompts">${[t("سوّق لي هذا الدومين", "Market this domain"), t("اقترح قطاعًا", "Suggest a sector"), t("ملخص الدومين", "Domain summary"), t("جهّز عرضًا", "Prepare a draft")].map((x) => btn("prompt", x, x)).join("")}</div>
+    <label class="check"><input type="checkbox" name="consent" ${consent ? "checked" : ""}>${t("أوافق على البحث باسم القطاع فقط في ويكيبيديا وGLEIF.", "Search Wikipedia and GLEIF using the sector name only.")}</label>
+    <label class="check"><input type="checkbox" name="ai" ${useAI ? "checked" : ""}>${t("استخدم Gemini لترتيب النتائج العامة. قد تستخدم Google المدخلات لتحسين خدماتها.", "Rank public results with Gemini. Google may use inputs to improve its services.")}</label>
+    <div class="composer"><input name="prompt" autocomplete="off" maxlength="350" dir="auto" aria-label="${t("رسالتك", "Message")}" placeholder="${t("مثال، ابحث عن شركات الطاقة الشمسية", "Try finding solar energy companies")}"><button class="primary" aria-label="${t("إرسال للوكيل", "Ask agent")}">${icon("send")}</button></div>
+    <small>${t("١٢ عملية بحث يوميًا. نص المحادثة واسم الدومين لا يُرسلان، وتختفي المحادثة عند تغيير الدومين أو تحديث الصفحة.", "12 searches daily. Your message and domain stay local. Switching domains or reloading clears chat.")}</small>
+    </form></section>`;
   }
+  function respond(text) {
+    chat.push({ role: "reply", text });
+    chat = chat.slice(-12);
+    render();
+    Array.from(root.querySelectorAll(".thread .reply"))
+      .at(-1)
+      ?.scrollIntoView({ block: "nearest" });
+  }
+  async function askAgent(f) {
+    const prompt = f.prompt || t("سوّق لي هذا الدومين", "Market this domain");
+    const request = prompt
+      .toLowerCase()
+      .replace(/[\u064B-\u065F]/g, "")
+      .replace(/[أإآ]/g, "ا");
+    const named = request.match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,63}\b/)?.[0];
+    if (
+      named &&
+      named !== selectedDomain &&
+      active().some((d) => d.name === named)
+    )
+      pickDomain(named);
+    chat.push({ role: "question", text: prompt });
+    if (named && named !== selectedDomain)
+      return respond(
+        t(
+          "أضف الدومين كمُتاح في المحفظة أولًا.",
+          "Add the domain to your active portfolio first.",
+        ),
+      );
+    const name = selectedDomain,
+      domainLeads = data.leads.filter((l) => l.domain_name === name);
+    const sector = detectSector(name, sectors);
+    if (/اقترح|suggest/.test(request)) {
+      if (!sector)
+        return respond(
+          t(
+            "لم أجد تطابقًا واضحًا مع اسم الدومين. اختر القطاع الأقرب لاستخدامه من القائمة.",
+            "No clear match in the name. Choose the closest use case from the sector menu.",
+          ),
+        );
+      selectedSector = sector;
+      return respond(
+        t(
+          "من كلمات الدومين أقترح قطاع " +
+            sectors[sector] +
+            ". اختر «سوّق لي هذا الدومين» للبحث.",
+          "Based on the name, try " +
+            sector +
+            ". Select Market this domain to search.",
+        ),
+      );
+    }
+    if (/ملخص|حالة|احصا|summary|status|follow.up|متابع/.test(request)) {
+      const count = scheduled().filter((l) => l.domain_name === name).length;
+      return respond(
+        [
+          name,
+          label("leads") + " " + domainLeads.length,
+          label("offers") +
+            " " +
+            data.offers.filter((o) => o.domain_name === name).length,
+          label("due") + " " + count,
+        ].join(" · "),
+      );
+    }
+    if (/عرض|مسود|رسالة|draft|pitch|offer/.test(request)) {
+      const available = domainLeads.filter(eligible);
+      const match =
+        available.find((l) =>
+          prompt.toLowerCase().includes(l.company.toLowerCase()),
+        ) || (available.length === 1 ? available[0] : null);
+      if (!match)
+        return respond(
+          available.length
+            ? t(
+                "اكتب «جهّز عرضًا» مع اسم الشركة من عملائك المحفوظين.",
+                "Type Prepare a draft with a saved company name.",
+              )
+            : t(
+                "أضف عميلًا متاحًا للتواصل أولًا من نتائج البحث أو صفحة العملاء.",
+                "First add an eligible lead from your results or the Leads page.",
+              ),
+        );
+      const old = data.offers.filter((o) => o.lead_id === match.id);
+      const kind = match.status === "new" ? "initial" : "follow";
+      const existing =
+        old.find((o) => o.status === "draft") ||
+        old.find((o) => o.kind === kind);
+      if (existing)
+        return respond(
+          existing.status === "recorded"
+            ? t(
+                "تم تسجيل التواصل مسبقًا. راجع سجل العروض.",
+                "Contact already logged. See the offer history.",
+              )
+            : existing.draft,
+        );
+      const draft = offer({ name }, match, lang, kind === "follow");
+      validateDraft(draft, name);
+      await save("offers", { ...association(match), draft, kind });
+      return respond(
+        t(
+          "حفظت هذه المسودة للمراجعة في العروض. لم تُرسل.",
+          "Saved for review in Offers. Nothing was sent.",
+        ) +
+          "\n\n" +
+          draft,
+      );
+    }
+    const mentioned = detectSector(
+      named ? request.replace(named, "") : request,
+      sectors,
+    );
+    if (mentioned) selectedSector = mentioned;
+    if (
+      !mentioned &&
+      !/سوق|ابحث|بحث|شركات|مشتر|عملاء|تسويق|market|search|buyer|lead|find|research/.test(
+        request,
+      )
+    )
+      return respond(
+        t(
+          "أقدر أبحث بقطاع، ألخّص سجلات الدومين، أو أجهّز مسودة لعميل محفوظ. جرّب أحد الاقتراحات.",
+          "I can search by sector, summarize your records or draft for a saved lead. Try a suggested prompt.",
+        ),
+      );
+    if (!selectedSector)
+      return respond(
+        t(
+          "لأي قطاع تريد تسويق الدومين؟ اختر من القائمة أو اكتب مثلًا «الطاقة الشمسية».",
+          "Which sector should I search? Select one or type Solar energy.",
+        ),
+      );
+    if (!consent)
+      return respond(
+        t(
+          "فعّل الموافقة على البحث بالمصادر العامة ثم أعد طلب التسويق.",
+          "Enable public source search and ask me to market the domain again.",
+        ),
+      );
+    const term = selectedSector;
+    results = null;
+    root.querySelector(".matches")?.remove();
+    const thread = root.querySelector(".thread");
+    thread.setAttribute("aria-busy", "true");
+    thread.insertAdjacentHTML(
+      "beforeend",
+      '<p class="reply">' +
+        t(
+          "أبحث عن شركات وأراجع النتائج…",
+          "Finding companies and checking matches…",
+        ) +
+        "</p>",
+    );
+    try {
+      thread.lastElementChild.scrollIntoView({ block: "nearest" });
+      const { data: answer, error } = await db.functions.invoke("prospects", {
+        body: { term, lang, consent: true, ai: useAI },
+      });
+      if (error)
+        return respond(
+          error.context?.status === 429
+            ? t("بلغت الحد اليومي للبحث", "Daily research limit reached")
+            : t(
+                "تعذّر البحث. أعد تسجيل الدخول أو جرّب لاحقًا.",
+                "Research unavailable. Sign in again or retry later.",
+              ),
+        );
+      if (answer.engine !== "gemini") {
+        answer.items = rankLocal(answer.items, name);
+        if (lang === "ar")
+          for (const r of answer.items)
+            r.fit = "قد يصلح الاسم لصفحة مخصصة لمجال " + sectors[term] + ".";
+      }
+      results = { ...answer, term, domain: name };
+      respond(
+        t(
+          "عدد الترشيحات في قطاع " +
+            sectors[term] +
+            " هو " +
+            answer.items.length +
+            ". يمكنك حفظ شركة ثم طلب مسودة لها.",
+          "I found " +
+            answer.items.length +
+            " matches for " +
+            term +
+            ". Save a company, then ask for a draft.",
+        ),
+      );
+    } catch {
+      respond(
+        t("تعذّر الاتصال. حاول مجددًا.", "Connection failed. Please retry."),
+      );
+    }
+  }
+
   function contacts(l) {
     return (
       input(
@@ -324,7 +806,7 @@ if (typeof document !== "undefined") {
     const prev =
       offers.find((x) => x.status === "draft") ||
       offers.find((x) => x.kind === (follow ? "follow" : "initial"));
-    return `<section data-search="${esc(l.company + " " + l.domain_name + " " + (l.contact_email || ""))}" id="lead-${l.id}">
+    return `<section data-search="${esc(l.company + " " + l.domain_name + " " + (l.contact_email || ""))}" data-related="${esc(l.domain_name)}" id="lead-${l.id}">
  <div class="row"><h3><bdi>${esc(l.company)}</bdi></h3>${badge(l.status)}</div>
  <p><bdi>${esc(l.domain_name)}</bdi> · <bdi>${esc(l.contact_email)}</bdi> ${link(l.website, t("الموقع", "Website"))} ${link(l.source_url, t("المصدر", "Source"))}</p>
  <p>${esc(l.fit)}</p><p>${l.follow_up ? t("المتابعة", "Follow-up") + " · " + esc(l.follow_up) : ""}</p>
@@ -339,15 +821,19 @@ if (typeof document !== "undefined") {
     );
   }
   function offers() {
+    const rows = data.offers.filter(
+      (o) => offerTab === "all" || o.status === offerTab,
+    );
     return (
       `<section><h3>${t("مسودات للمراجعة فقط", "Drafts for review only")}</h3><p>${t("ابدأ من صفحة العملاء. يمكنك نسخ العرض بعد المراجعة، ثم تسجيل التواصل الخارجي يدويًا. لا يرسل الموقع رسائل.", "Start from Leads. Review and copy an offer, then log any external contact manually. This site sends no messages.")}</p>${btn("go", label("leads"), "leads")}</section>` +
+      `<div class="miniTabs flex">${["all", "draft", "recorded"].map((k) => btn("offerTab", k === "all" ? t("الكل", "All") : label(k), k, k === offerTab ? "on" : "")).join("")}</div>` +
       filtered(
-        data.offers
+        rows
           .map((o) => {
             const lead = data.leads.find((l) => l.id === o.lead_id);
             const disabled =
               o.status === "recorded" || !lead || !eligible(lead);
-            return `<section data-search="${esc(o.company + " " + o.domain_name)}" id="offer-${o.id}"><div class="row"><h3>${esc(o.company)} · ${label(o.kind)}</h3>${badge(o.status)}</div><p>${esc(o.domain_name)} ${esc(o.recorded_at?.slice(0, 10))}</p><form class="stack" data-offer="${o.id}"><textarea aria-label="${label("draft")}" class="draft" name="draft" dir="auto" maxlength="3000" required ${disabled ? "readonly" : ""}>${esc(o.draft)}</textarea>
+            return `<section data-search="${esc(o.company + " " + o.domain_name)}" data-related="${esc(o.domain_name)}" id="offer-${o.id}"><div class="row"><h3>${esc(o.company)} · ${label(o.kind)}</h3>${badge(o.status)}</div><p>${esc(o.domain_name)} ${esc(o.recorded_at?.slice(0, 10))}</p><form class="stack" data-offer="${o.id}"><textarea aria-label="${label("draft")}" class="draft" name="draft" dir="auto" maxlength="3000" required ${disabled ? "readonly" : ""}>${esc(o.draft)}</textarea>
  ${disabled ? "" : `<div class="flex">${submit()}${btn("copy", t("نسخ", "Copy"), o.id)}${btn("record", t("تسجيل تواصل سابق", "Log external contact"), o.id)}</div>`}</form></section>`;
           })
           .join(""),
@@ -384,22 +870,36 @@ if (typeof document !== "undefined") {
     due: () =>
       `<section><h2>${label("due")}</h2><p>${t("حدّد موعدًا من سجل العميل. اضغط على التاريخ لفتح السجل.", "Schedule from a lead record. Select the date to open it.")}</p>${dueList(scheduled())}</section>`,
   };
+  function center() {
+    return `<div class="miniTabs flex centerNav">${["offers", "due", "negotiations"].map((k) => btn("go", label(k), k, k === page ? "on" : "", k)).join("")}</div>`;
+  }
   function render() {
     document.documentElement.dir = t("rtl", "ltr");
     document.documentElement.lang = lang;
-    root.innerHTML = !user
-      ? login()
-      : `<div class="layout"><aside>${brand}<nav>${Object.keys(views)
-          .map((k) => btn("go", label(k), k, k === page ? "on" : "", k))
-          .join("")}</nav>
- <div class="account"><small>${esc(user.email)}</small></div>${btn("exit", t("خروج", "Sign out"), "", "", "logout")}</aside><main>
- <header class="row"><h2>${label(page)}</h2><div class="flex">${page === "home" ? btn("export", t("تصدير", "Export")) : ""}${locale()}</div></header>
- <div class="stack">${views[page]()}</div></main></div>`;
+    document.title =
+      "Brainixy · " +
+      (user
+        ? label(page)
+        : mode === "landing"
+          ? t("تسويق الدومينات", "Domain marketing")
+          : label(mode));
+    if (!user) {
+      root.innerHTML = mode === "landing" ? landing() : login();
+      return;
+    }
+    const inCenter = ["offers", "due", "negotiations"].includes(page);
+    const nav = (k) => btn("go", label(k), k, k === page ? "on" : "", k);
+    root.innerHTML = `<div class="layout"><aside>${btn("go", brand, "home", "logo")}<nav>${Object.keys(views).map(nav).join("")}</nav>
+    <div class="account"><small>${esc(user.email)}</small></div>${btn("exit", t("تسجيل الخروج", "Sign out"), "", "", "logout")}</aside>
+    <main><header class="row"><h2>${inCenter ? t("مركز التواصل", "Outreach center") : label(page)}</h2><div class="flex controls">${page === "home" ? btn("export", t("تصدير", "Export"), "", "export", "download") : ""}${themeButton()}${language()}${btn("exit", "", "", "mobileExit", "logout").replace("<button ", '<button aria-label="' + t("خروج", "Sign out") + '" ')}</div></header>
+    <div class="stack content">${inCenter ? center() : ""}${views[page]()}</div>
+    </main><nav class="bottom">${["home", "domains", "research", "leads", "offers"].map((k) => btn("go", k === "home" ? t("الرئيسية", "Home") : k === "research" ? t("الوكيل", "Agent") : k === "offers" ? t("التواصل", "Outreach") : label(k), k, k === page || (k === "offers" && inCenter) ? "on" : "", k)).join("")}</nav></div>`;
     if (focusId)
       document
         .getElementById((page === "leads" ? "lead-" : "offer-") + focusId)
         ?.scrollIntoView({ block: "center" });
   }
+
   function go(target, id = "") {
     page = target;
     focusId = id;
@@ -534,49 +1034,107 @@ if (typeof document !== "undefined") {
       );
       return save("offers", f, a.offer);
     }
-    if (form.id === "research") {
-      const { data: answer, error } = await db.functions.invoke("prospects", {
-        body: { term: f.term, lang, consent: !!f.consent, ai: !!f.ai },
-      });
-      if (error)
-        fail(
-          error.context?.status === 429
-            ? t("بلغت الحد اليومي للبحث", "Daily research limit reached")
-            : t(
-                "تعذّر البحث. أعد تسجيل الدخول أو جرّب لاحقًا.",
-                "Research unavailable. Sign in again or retry later.",
-              ),
-        );
-      if (answer.engine !== "gemini") {
-        answer.items = rankLocal(answer.items, f.domain_name);
-        if (lang === "ar")
-          for (const r of answer.items)
-            r.fit = "قد يصلح الاسم لصفحة مخصصة لمجال " + sectors[f.term] + ".";
-      }
-      results = { ...answer, term: f.term, domain: f.domain_name };
-      render();
-    }
+    if (form.id === "research") return askAgent(f);
   }
   function reset() {
+    chat = [];
+    selectedSector = "";
+    selectedDomain = "";
+    consent = false;
+    useAI = false;
+    offerTab = "all";
     user = null;
     data = blank();
     results = null;
     focusId = "";
     page = "home";
-    mode = "login";
+    mode = "landing";
     render();
   }
   async function action(b) {
     const { action: k, id } = b.dataset;
+    if (k === "theme") {
+      const html = document.documentElement;
+      html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+      localStorage.setItem("brainixy-theme", html.dataset.theme);
+      b.outerHTML = themeButton();
+      return;
+    }
+    if (k === "landing" || k === "jump") {
+      if (mode !== "landing") {
+        mode = "landing";
+        render();
+      }
+      document.getElementById(id || "top").scrollIntoView({
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+      return;
+    }
+    if (k === "tour") {
+      tour = Number(id);
+      render();
+      if (matchMedia("(max-width:720px)").matches)
+        root.querySelector(".example").scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (k === "offerTab") {
+      offerTab = id;
+      focusId = "";
+      render();
+    }
+    if (k === "metric") {
+      metric = id;
+      render();
+    }
+    if (k === "related") {
+      const [target, domain] = id.split("|");
+      offerTab = "all";
+      go(target);
+      const filter = root.querySelector(".filter");
+      filter.value = domain;
+      filterRows(domain, true);
+      filter.scrollIntoView({ block: "center" });
+    }
+    if (k === "market") {
+      pickDomain(id);
+      go("research");
+    }
+    if (k === "clearChat") {
+      pickDomain(selectedDomain);
+      render();
+    }
+    if (k === "prompt") {
+      return askAgent({ prompt: id });
+    }
     if (k === "language") {
+      // Both languages use the same form order and option values.
+      const fields = "input:not([type=password]), textarea, select";
+      const previous = Array.from(root.querySelectorAll(fields));
+      const expanded = Array.from(
+        root.querySelectorAll("details"),
+        (el) => el.open,
+      );
       lang = t("en", "ar");
       localStorage.setItem("brainixy-lang", lang);
       render();
+      root.querySelectorAll(fields).forEach((el, i) => {
+        const old = previous[i];
+        if (!old || el.name !== old.name || el.type !== old.type) return;
+        if (el.type === "checkbox") el.checked = old.checked;
+        else el.value = old.value;
+        if (el.name === "filter" && el.value) filterRows(el.value);
+      });
+      root
+        .querySelectorAll("details")
+        .forEach((el, i) => (el.open = !!expanded[i]));
     }
     if (k === "go") go(id);
     if (k === "mode") {
       mode = id;
       render();
+      window.scrollTo(0, 0);
     }
     if (k === "exit") {
       await query(db.auth.signOut({ scope: "local" }));
@@ -584,7 +1142,10 @@ if (typeof document !== "undefined") {
     }
     if (k === "lead") go("leads", id);
     if (k === "note") go("negotiations", id);
-    if (k === "viewOffer") go("offers", id);
+    if (k === "viewOffer") {
+      offerTab = "all";
+      go("offers", id);
+    }
     if (k === "addLead") {
       const r = results.items[Number(id)];
       await save("leads", {
@@ -604,6 +1165,7 @@ if (typeof document !== "undefined") {
         kind: follow ? "follow" : "initial",
         draft,
       });
+      offerTab = "all";
       go("offers", row.id);
     }
     if (k === "copy" || k === "record") {
@@ -636,6 +1198,8 @@ if (typeof document !== "undefined") {
     if (busy) return;
     busy = true;
     root.setAttribute("aria-busy", "true");
+    const researchForm = root.querySelector("#research");
+    if (researchForm) researchForm.inert = true;
     toast.hidden = true;
     root.querySelectorAll("button").forEach((b) => (b.disabled = true));
     try {
@@ -682,10 +1246,32 @@ if (typeof document !== "undefined") {
       );
     } finally {
       busy = false;
+      if (researchForm) researchForm.inert = false;
       root.removeAttribute("aria-busy");
       root.querySelectorAll("button").forEach((b) => (b.disabled = false));
     }
   }
+  root.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.id === "period") {
+      period = Number(el.value);
+      render();
+    }
+    if (el.form?.id !== "research") return;
+    if (el.name === "domain_name") {
+      pickDomain(el.value);
+      render();
+    }
+    if (el.name === "term") {
+      selectedSector = el.value;
+      if (results && results.term !== selectedSector) {
+        results = null;
+        root.querySelector(".matches")?.remove();
+      }
+    }
+    if (el.name === "ai") useAI = el.checked;
+    if (el.name === "consent") consent = el.checked;
+  });
   root.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-action]");
     if (b) run(() => action(b));
@@ -694,20 +1280,25 @@ if (typeof document !== "undefined") {
     e.preventDefault();
     run(() => handleForm(e.target));
   });
+  function filterRows(term, exact = false) {
+    const rows = root.querySelectorAll("[data-search]");
+    let count = 0;
+    for (const el of rows) {
+      el.hidden = exact
+        ? el.dataset.related !== term
+        : !el.dataset.search.toLowerCase().includes(term.toLowerCase().trim());
+      if (!el.hidden) count++;
+    }
+    root.querySelector(".noResults").hidden = count > 0;
+  }
   root.addEventListener("input", (e) => {
-    if (e.target.name === "filter")
-      root
-        .querySelectorAll("[data-search]")
-        .forEach(
-          (el) =>
-            (el.hidden = !el.dataset.search
-              .toLowerCase()
-              .includes(e.target.value.toLowerCase())),
-        );
+    if (e.target.name === "filter") filterRows(e.target.value);
   });
   db.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_OUT") reset();
   });
+  document.documentElement.dataset.theme =
+    localStorage.getItem("brainixy-theme") === "light" ? "light" : "dark";
   run(async () => {
     sectors = await fetch("supabase/functions/prospects/sectors.json")
       .then((r) => r.json())

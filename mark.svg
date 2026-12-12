@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 42"><rect width="42" height="42" rx="13" fill="#d9f88c"/><path fill="none" stroke="#113e36" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round" d="M13 10v22h10a6 6 0 0 0 0-12H13l10-10"/><circle fill="#113e36" cx="30" cy="10" r="3.4"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+<defs><linearGradient id="a" x1="4" y1="40" x2="38" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#4866ff"/><stop offset=".6" stop-color="#8667ff"/><stop offset="1" stop-color="#c596ff"/></linearGradient><linearGradient id="b" x1="38" y1="19" x2="10" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#5ddfff"/><stop offset=".55" stop-color="#5080ff"/><stop offset="1" stop-color="#7751fb"/></linearGradient></defs>
+<path fill="url(#a)" fill-rule="evenodd" d="M5 10Q5 4 11 4H28C39 4 43 16 34 23L5 41ZM14 12V26L28 17Q32 12 26 12Z"/>
+<path fill="url(#b)" d="M7 44L34.5 26Q38 23.7 39 21C49 31 41 44 31 44ZM22 37H30Q36 37 35 29Z" fill-rule="evenodd"/>
+<path fill="#bca7ff" d="M42 1q.7 5 6 6-5.3 1-6 6-.8-5-6-6 5.2-1 6-6"/>
+</svg>

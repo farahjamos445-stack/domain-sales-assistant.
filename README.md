@@ -2,6 +2,14 @@
 
 Arabic and English domain sales workspace at https://brainixy.com. The existing Render static site follows main and runs `node test.js`. The app uses the existing Supabase project and the locally hosted UMD build of @supabase/supabase-js 2.120.0 (see vendor/LICENSE).
 
+## Interface
+
+Visitors can explore the bilingual product tour before signing in. The language and color scheme persist on the device. The dashboard counts new records by their creation dates in the browser's local time over 7 or 30 days. The outreach center groups drafts, follow-ups and negotiations.
+
+The agent recognizes Arabic and English commands locally for sector suggestions, searches, portfolio summaries and draft preparation. It uses a fixed list of sectors. Switching domains or reloading clears the conversation. The search function receives only the selected sector, language and consent flags. Gemini ranks public results when requested. Saved leads can include this relevance text in their drafts.
+
+The self-hosted Alexandria and Manrope fonts include their Open Font Licenses in fonts/. The globe illustration uses public domain Natural Earth geography via world-atlas.
+
 ## Data and authentication
 
 Email and password sign-in uses Supabase Auth. Set the Auth site URL to https://brainixy.com and allow both production origins as confirmation redirects. Public registration requires a working confirmation email provider. Default Supabase email delivery is restricted to team addresses. See [SMTP limits](https://supabase.com/docs/guides/auth/auth-smtp).
