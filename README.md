@@ -24,7 +24,15 @@ Deploy supabase/functions/prospects with JWT verification enabled and all three 
 
 Optional Gemini 3.1 Flash-Lite ranking requires explicit opt-in and both GEMINI_API_KEY and GEMINI_FREE_ONLY=true in Supabase Edge Function secrets. Only set these for a verified free-tier Google project with billing disabled. The flag is an operator assertion. It cannot inspect billing. Requests contain the sector, language and public candidates. No paid fallback is configured. Without those secrets or if ranking fails, the app keeps public results.
 
-One company and normalized email per account, one initial draft and one follow-up per lead. Record contact only after it happened externally. Recorded drafts are locked. The app has no email delivery, background outreach or automatic follow-up. Review every draft for names, facts and price language.
+One company and normalized email per account, one initial draft and one follow-up per lead. Record contact only after it happened externally. Recorded drafts are locked. Review every draft for names, facts, permission to contact and price language.
+
+## Approved Gmail delivery
+
+Only the verified account bound in brainixy_private.outreach_sender can approve a saved offer for the exact lead address. The binding is managed privately outside source control. Every follow-up requires its own approval. Editing the address, draft, lead status or domain status invalidates pending approvals. The owner can cancel queued offers. Other users retain manual delivery.
+
+The owner's hourly ChatGPT task uses the connected Gmail account and Supabase connector, independently of Render. It processes up to ten approvals at a time. The private claim_outreach function accepts only the configured mailbox and rechecks eligibility. It reserves a row before Gmail is called. Only a confirmed Gmail message ID passed to finish_outreach marks the offer recorded. An ambiguous result stays locked for manual reconciliation against Gmail Sent. Never resend automatically after a timeout. Approvals expire after 48 hours. Pausing the task or disconnecting either connector stops processing. Disable the private sender binding as well when decommissioning it.
+
+Run supabase/outreach_test.sql as a single transaction for rollback-only database tests. The test uses synthetic accounts and simulates the provider result. It does not send mail.
 
 ## Local checks
 

@@ -158,7 +158,8 @@ if (typeof document !== "undefined") {
     offers: [],
     negotiations: [],
   });
-  let data = blank();
+  let data = blank(),
+    delivery = {};
   const t = (ar, en) => (lang === "ar" ? ar : en);
   const words = {
     home: ["نظرة عامة", "Overview"],
@@ -316,8 +317,8 @@ if (typeof document !== "undefined") {
       [
         t("هل تُرسل الرسائل تلقائيًا؟", "Are messages sent automatically?"),
         t(
-          "لا. كل عرض مسودة تراجعها وتنسخها بنفسك. يمكنك تسجيل التواصل بعد حصوله خارج المنصة.",
-          "No. Review and copy your draft yourself. Log a contact only after it happens outside Brainixy.",
+          "تبدأ العروض كمسودات. في الحساب المرتبط بـ Gmail، يحتاج كل عرض وكل متابعة إلى موافقة منفصلة على النص وعنوان المستلم قبل الإرسال التلقائي.",
+          "Offers start as drafts. For the Gmail-linked account, each offer and follow-up requires separate approval of the recipient and text before automatic sending.",
         ),
       ],
       [
@@ -820,21 +821,74 @@ if (typeof document !== "undefined") {
         : needDomain()) + filtered(data.leads.map(leadCard).join(""))
     );
   }
+  function deliveryControls(o, lead, job) {
+    if (!delivery.sender) return "";
+    const statuses = {
+      queued: t("بانتظار الإرسال", "Queued for sending"),
+      sending: t(
+        "جارٍ الإرسال. لا تعِد الإرسال يدويًا.",
+        "Sending. Do not resend manually.",
+      ),
+      sent: t("أُرسل عبر Gmail", "Sent via Gmail"),
+      expired: t(
+        "انتهت الموافقة. ألغِ الحجز قبل المراجعة من جديد.",
+        "Approval expired. Cancel before reviewing again.",
+      ),
+      review: t(
+        "الإرسال غير مؤكّد. راجع البريد المُرسل في Gmail قبل أي إجراء. لن نعيد المحاولة تلقائيًا.",
+        "Delivery uncertain. Check Gmail Sent before taking action. No automatic retry.",
+      ),
+    };
+    if (job)
+      return `<div class="delivery row"><div><b>${statuses[job.state]}</b><small dir="ltr">${esc(job.recipient)}</small></div>${["queued", "expired"].includes(job.state) ? btn("cancelDelivery", t("إلغاء الإرسال", "Cancel sending"), o.id) : ""}</div>`;
+    if (!delivery.enabled || o.status !== "draft" || !lead || !eligible(lead))
+      return "";
+    if (o.kind === "initial" && lead.status !== "new")
+      return `<small>${t("سبق التواصل مع هذا العميل. راجع سجله أولًا.", "This lead was already contacted. Review their record.")}</small>`;
+    if (!lead.contact_email)
+      return btn(
+        "lead",
+        t("أضف بريد الشركة في سجل العميل", "Add the company email to the lead"),
+        lead.id,
+        "link",
+      );
+    return `<div class="delivery row"><bdi dir="ltr">${esc(lead.contact_email)}</bdi>${btn("reviewDelivery", t("مراجعة وإرسال", "Review and send"), o.id, "primary", "send")}</div>`;
+  }
+  function showDelivery(o, lead) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "mailReview";
+    dialog.setAttribute("aria-labelledby", "reviewTitle");
+    dialog.innerHTML = `<div class="stack"><h3 id="reviewTitle">${t("تأكيد الإرسال عبر Gmail", "Confirm Gmail delivery")}</h3>
+      <div>${t("من", "From")} <bdi dir="ltr">${esc(delivery.sender)}</bdi><br>
+      ${t("إلى", "To")} <bdi>${esc(o.company)}</bdi> · <bdi dir="ltr">${esc(lead.contact_email)}</bdi></div>
+      <div class="delivery preview" dir="auto">${esc(o.draft)}</div>
+      <small>${t("ستُرسل هذه الرسالة مرة واحدة عند فحص قائمة الانتظار كل ساعة. يمكنك إلغاؤها قبل بدء الإرسال. تنتهي الموافقة بعد ٤٨ ساعة.", "The hourly task will send this message once. Cancel before sending begins. Approval expires in 48 hours.")}</small>
+      <label class="check"><input type="checkbox" name="authorized">${t("راجعت النص والعنوان ولديّ إذن بمراسلة هذا المستلم.", "I reviewed the text and address and have permission to contact this recipient.")}</label>
+      <div class="flex">${btn("closeDelivery", t("رجوع", "Back"))}${btn("approveDelivery", t("أوافق على الإرسال", "Approve sending"), o.id, "primary")}</div></div>`;
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
+  }
   function offers() {
     const rows = data.offers.filter(
       (o) => offerTab === "all" || o.status === offerTab,
     );
     return (
-      `<section><h3>${t("مسودات للمراجعة فقط", "Drafts for review only")}</h3><p>${t("ابدأ من صفحة العملاء. يمكنك نسخ العرض بعد المراجعة، ثم تسجيل التواصل الخارجي يدويًا. لا يرسل الموقع رسائل.", "Start from Leads. Review and copy an offer, then log any external contact manually. This site sends no messages.")}</p>${btn("go", label("leads"), "leads")}</section>` +
+      `<section class="stack"><div class="row"><h3>${t("مراجعة العروض", "Review offers")}</h3>${btn("reloadDelivery", t("تحديث الحالة", "Refresh status"), "", "link")}</div><p>${delivery.unavailable ? t("تعذّر تحميل حالة الإرسال. حدّث الحالة قبل التواصل.", "Delivery status unavailable. Refresh before contacting anyone.") : delivery.enabled ? t("بعد موافقتك، يفحص المساعد قائمة الانتظار كل ساعة ويرسل عبر Gmail. كل متابعة تحتاج موافقة جديدة. لا تسجّل تواصلًا يدويًا لعرض بانتظار الإرسال.", "After approval, the assistant checks the queue hourly and sends via Gmail. Approve each follow-up separately. Do not contact queued recipients manually.") : t("راجع المسودة وانسخها، ثم سجّل التواصل اليدوي بعد حصوله. الإرسال التلقائي غير مفعّل لهذا الحساب.", "Review and copy a draft, then log external contact. Automatic sending is off for this account.")}</p><div>${btn("go", label("leads"), "leads")}</div></section>` +
       `<div class="miniTabs flex">${["all", "draft", "recorded"].map((k) => btn("offerTab", k === "all" ? t("الكل", "All") : label(k), k, k === offerTab ? "on" : "")).join("")}</div>` +
       filtered(
         rows
           .map((o) => {
             const lead = data.leads.find((l) => l.id === o.lead_id);
+            const job = delivery.items?.[o.id];
             const disabled =
-              o.status === "recorded" || !lead || !eligible(lead);
+              job ||
+              delivery.unavailable ||
+              o.status === "recorded" ||
+              !lead ||
+              !eligible(lead);
             return `<section data-search="${esc(o.company + " " + o.domain_name)}" data-related="${esc(o.domain_name)}" id="offer-${o.id}"><div class="row"><h3>${esc(o.company)} · ${label(o.kind)}</h3>${badge(o.status)}</div><p>${esc(o.domain_name)} ${esc(o.recorded_at?.slice(0, 10))}</p><form class="stack" data-offer="${o.id}"><textarea aria-label="${label("draft")}" class="draft" name="draft" dir="auto" maxlength="3000" required ${disabled ? "readonly" : ""}>${esc(o.draft)}</textarea>
- ${disabled ? "" : `<div class="flex">${submit()}${btn("copy", t("نسخ", "Copy"), o.id)}${btn("record", t("تسجيل تواصل سابق", "Log external contact"), o.id)}</div>`}</form></section>`;
+ ${disabled ? "" : `<div class="flex">${submit()}${btn("copy", t("نسخ", "Copy"), o.id)}${btn("record", t("تسجيل تواصل سابق", "Log external contact"), o.id)}</div>`}</form>${deliveryControls(o, lead, job)}</section>`;
           })
           .join(""),
       )
@@ -932,7 +986,9 @@ if (typeof document !== "undefined") {
         }
       }),
     );
+    const mailbox = await db.rpc("outreach", { op: "list" });
     if (uid === user?.id) {
+      delivery = mailbox.error ? { unavailable: true } : mailbox.data || {};
       data = next;
       render();
     }
@@ -1045,6 +1101,7 @@ if (typeof document !== "undefined") {
     offerTab = "all";
     user = null;
     data = blank();
+    delivery = {};
     results = null;
     focusId = "";
     page = "home";
@@ -1168,6 +1225,72 @@ if (typeof document !== "undefined") {
       offerTab = "all";
       go("offers", row.id);
     }
+    if (k === "reloadDelivery") return refresh();
+    if (k === "closeDelivery") return b.closest("dialog").close();
+    if (k === "reviewDelivery") {
+      const o = data.offers.find((x) => x.id === id);
+      const draft = document
+        .getElementById("offer-" + id)
+        .querySelector("textarea").value;
+      if (draft !== o.draft)
+        fail(
+          t(
+            "احفظ تعديلاتك أولًا ثم راجع العرض.",
+            "Save changes before reviewing the offer.",
+          ),
+        );
+      validateDraft(draft, o.domain_name);
+      if (
+        !/^(Subject|الموضوع): [^\r\n]{1,180}\n\n\S/u.test(draft) ||
+        !draft.includes(o.domain_name)
+      )
+        fail(
+          t(
+            "ابدأ بسطر «الموضوع: عنوان الرسالة» واترك سطرًا فارغًا قبل النص. تأكد من وجود اسم الدومين.",
+            "Start with “Subject: Your title”, a blank line and your message. Include the domain name.",
+          ),
+        );
+      return showDelivery(
+        o,
+        data.leads.find((x) => x.id === o.lead_id),
+      );
+    }
+    if (k === "approveDelivery" || k === "cancelDelivery") {
+      const args = { op: "cancel", target: id };
+      if (k === "approveDelivery") {
+        const dialog = b.closest("dialog"),
+          box = dialog.querySelector("input");
+        if (!box.checked) {
+          box.required = true;
+          box.reportValidity();
+          return;
+        }
+        const o = data.offers.find((x) => x.id === id);
+        args.op = "approve";
+        args.content = o.draft;
+        args.address = data.leads.find((x) => x.id === o.lead_id).contact_email;
+        dialog.close();
+      }
+      const { error } = await db.rpc("outreach", args);
+      focusId = id;
+      await refresh();
+      if (error) {
+        if (["BX001", "BX002", "23505", "42501"].includes(error.code))
+          throw error;
+        fail(
+          t(
+            "تعذّر تأكيد العملية. حدّث الحالة قبل أي محاولة أخرى.",
+            "Could not verify the action. Refresh status before trying again.",
+          ),
+        );
+      }
+      message(
+        args.op === "cancel"
+          ? t("أُلغي الإرسال", "Sending cancelled")
+          : t("بانتظار الإرسال عبر Gmail", "Queued for Gmail delivery"),
+      );
+      return;
+    }
     if (k === "copy" || k === "record") {
       const draft = b.form.elements.draft.value.trim();
       validateDraft(draft, data.offers.find((o) => o.id === id).domain_name);
@@ -1206,6 +1329,18 @@ if (typeof document !== "undefined") {
       await fn();
     } catch (e) {
       const errors = {
+        BX001: t(
+          "تغيّرت حالة الإرسال. راجع الحالة قبل أي تواصل.",
+          "Delivery status changed. Check before contacting this recipient.",
+        ),
+        BX002: t(
+          "راجع عنوان المستلم ونص العرض وحالة العميل. تأكد من خلو النص من الأسعار.",
+          "Check the recipient, draft and lead status. Remove any pricing.",
+        ),
+        42501: t(
+          "الإرسال غير متاح لهذا الحساب.",
+          "Delivery is unavailable for this account.",
+        ),
         23505: t(
           "الدومين أو الشركة أو البريد أو العرض مسجّل بالفعل.",
           "Domain, company, email or offer already exists.",
