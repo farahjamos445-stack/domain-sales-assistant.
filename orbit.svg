@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 345">
+<defs>
+<radialGradient id="sphere" cx=".27" cy=".15" r=".95"><stop stop-color="#dfff99"/><stop offset=".5" stop-color="#73cf98"/><stop offset=".89" stop-color="#288772"/><stop offset="1" stop-color="#1a6058"/></radialGradient>
+<pattern id="dots" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1" fill="#beffaf" opacity=".32"/></pattern>
+<g id="spark" fill="#ddff99"><path d="M0-13Q1-1 12 0Q1 1 0 13Q-1 1-12 0Q-1-1 0-13"/></g>
+</defs>
+<rect width="480" height="345" fill="url(#dots)"/>
+<g transform="translate(240 170) rotate(-22)">
+<g stroke="#90d3a5" fill="none" stroke-opacity=".5"><ellipse rx="212" ry="66"/><ellipse rx="179" ry="134" stroke-dasharray="5 9"/><ellipse rx="148" ry="144" stroke-opacity=".28"/></g>
+<circle r="113" fill="url(#sphere)"/>
+<g stroke="#0c5045" stroke-opacity=".64" stroke-width="1.6" fill="none" transform="rotate(43)">
+<ellipse rx="45" ry="113"/><ellipse rx="86" ry="113"/><path d="M0-113V113M-113 0H113M-104-44Q0-21 104-44M-104 44Q0 21 104 44M-78-82Q0-59 78-82M-78 82Q0 59 78 82"/>
+</g>
+<path d="M-212 0a212 66 0 0 0 424 0" stroke="#e0ff9d" fill="none" stroke-width="2.4"/>
+<circle cx="155" cy="45" r="8" fill="#e4ffb0"/><circle cx="-167" cy="-44" r="5" fill="#9ff0c6"/>
+</g>
+<use href="#spark" x="105" y="74"/><use href="#spark" x="371" y="262"/><use href="#spark" x="401" y="58"/>
+<g font-family="Arial,sans-serif" font-size="22" font-weight="bold" fill="#123b33" text-anchor="middle">
+<g transform="translate(330 60) rotate(10)"><rect x="-44" y="-23" width="88" height="46" rx="14" fill="#e3ffa7"/><text y="7">.com</text></g>
+<g transform="translate(115 245) rotate(-10)"><rect x="-33" y="-23" width="66" height="46" rx="14" fill="#fffef1"/><text y="7">.ai</text></g>
+</g></svg>

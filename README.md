@@ -1,2 +1,23 @@
-# Brainixy MVP
-Arabic/English domain marketing demo. Local browser storage, editable offers without prices, manual negotiation tracking. No outbound messaging or API keys. Not suitable for confidential customer data. Production authentication and server-side AI are not yet implemented.
+# Brainixy
+
+Arabic and English domain sales workspace at https://brainixy.com. The existing Render static site follows main and runs `node test.js`. The app uses the existing Supabase project and the locally hosted UMD build of @supabase/supabase-js 2.120.0 (see vendor/LICENSE).
+
+## Data and authentication
+
+Email and password sign-in uses Supabase Auth. Set the Auth site URL to https://brainixy.com and allow both production origins as confirmation redirects. Public registration requires a working confirmation email provider. Default Supabase email delivery is restricted to team addresses. See [SMTP limits](https://supabase.com/docs/guides/auth/auth-smtp).
+
+Session data lives in sessionStorage. The only client credential is the Supabase publishable key. Keep privileged credentials out of this entire repository because Render publishes its root. Existing demo records in browser storage are never uploaded. Exports contain private data.
+
+The migrations extend the four original owner-scoped tables. They require the existing owner_access policies and were applied in filename order. Do not replay on a populated project. Run supabase/test.sql as a single transaction in an isolated SQL session to check cross-account isolation, duplicates and quotas. It rolls back all fixtures. The private quota table intentionally denies direct access.
+
+## Research and outreach
+
+Deploy supabase/functions/prospects with JWT verification enabled and all three files together. Authenticated users may perform 12 searches per day. Only a fixed sector goes to [Wikipedia](https://www.wikipedia.org/) and [GLEIF](https://www.gleif.org/). Verify each source and the company's status before saving. Domain scoring runs locally.
+
+Optional Gemini 3.1 Flash-Lite ranking requires explicit opt-in and both GEMINI_API_KEY and GEMINI_FREE_ONLY=true in Supabase Edge Function secrets. Only set these for a verified free-tier Google project with billing disabled. The flag is an operator assertion. It cannot inspect billing. Requests contain the sector, language and public candidates. No paid fallback is configured. Without those secrets or if ranking fails, the app keeps public results.
+
+One company and normalized email per account, one initial draft and one follow-up per lead. Record contact only after it happened externally. Recorded drafts are locked. The app has no email delivery, background outreach or automatic follow-up. Review every draft for names, facts and price language.
+
+## Local checks
+
+Run `node test.js` on Node 20+ for offline tests, including mocked model responses. Serve the root as static files for interface tests. Live research accepts only the production origins listed in the function.
