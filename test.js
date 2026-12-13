@@ -116,6 +116,18 @@ async function research() {
     assert.equal(fallback.reason, "API_KEY_INVALID");
     assert.equal(fallback.items.length, 1);
     assert.equal(JSON.stringify(fallback).includes(fakeKey), false);
+    // A short ranking must not drop the remaining candidates.
+    global.fetch = async (url, opts) => url.includes("wikipedia")
+      ? Response.json({query: {pages: Array.from({length: 36}, (_, i) => ({
+          title: "Firm " + i, description: "Solar company", pageid: i+1, index: i+1,
+        }))}})
+      : normalFetch(url, opts);
+    const expanded = await search(args, fakeKey);
+    assert.equal(expanded.engine, "gemini");
+    assert.equal(expanded.items[0].company, "Firm 9");
+    assert.equal(expanded.items.length, 30);
+    assert.equal(new Set(expanded.items.map(x => x.company)).size, 30);
+    assert.equal((await search(args)).items.length, 30);
     global.fetch = async () => {
       throw Error("offline");
     };

@@ -782,11 +782,133 @@ if (typeof document !== "undefined") {
         : t("تعذّر التحقق من بريد الشركة", "Could not verify a business address");
     return `<span class="contactNote">${detail} ${link(c?.website, t("موقع الشركة", "Website"))}</span>`;
   }
+  function matchedLead(r) {
+    const key = (name) => name.toLowerCase().replace(/\s/g, "");
+    return data.leads.find((l) =>
+      key(l.company) === key(r.company) ||
+      (r.contact?.email && l.contact_email?.toLowerCase() === r.contact.email));
+  }
+  function contactFields(r) {
+    return {
+      company: r.company,
+      contact_email: r.contact?.state === "mx" ? r.contact.email : null,
+      website: cleanUrl(r.contact?.website),
+      source_url: cleanUrl(r.contact?.source || r.url),
+      fit: r.fit,
+    };
+  }
+  function newDrafts() {
+    if (!delivery.enabled || !results) return [];
+    const fresh = [];
+    for (const r of results.items) {
+      if (r.contact?.state !== "mx" || !r.contact.email || matchedLead(r)) continue;
+      const fields = contactFields(r);
+      const draft = offer({ name: results.domain }, fields, "en");
+      if (hasPrice(draft, results.domain) || draft.length > 3000) continue;
+      fresh.push({ ...fields, draft });
+    }
+    return fresh;
+  }
+  function researchTools() {
+    const drafts = newDrafts();
+    const count = results.items.filter((r) => r.contact?.email).length;
+    const filter = count && count < results.items.length
+      ? btn("filterContacts", results.onlyEmail
+        ? t("كل الشركات", "All companies") + " (" + results.items.length + ")"
+        : t("مع بريد فقط", "With email only") + " (" + count + ")") : "";
+    const prepare = drafts.length
+      ? btn("prepareDrafts", t("جهّز العروض الجديدة", "Prepare new drafts") + " (" + drafts.length + ")", "", "primary") : "";
+    const review = delivery.enabled && !prepare && reviewable(results.domain).length
+      ? btn("reviewGroup", t("مراجعة الإرسال التلقائي", "Review automatic sending"), results.domain, "outline") : "";
+    return `<div class="flex researchTools">${filter}${prepare}${review}</div>`;
+  }
+  function reviewable(domain) {
+    if (!delivery.enabled) return [];
+    const list = [];
+    for (const o of data.offers) {
+      if ((domain && o.domain_name !== domain) || o.status !== "draft" ||
+          o.kind !== "initial" || delivery.items?.[o.id]) continue;
+      const lead = data.leads.find((l) => l.id === o.lead_id);
+      if (!lead?.contact_email || lead.status !== "new" || !eligible(lead)) continue;
+      if (!o.draft.includes(o.domain_name) || hasPrice(o.draft, o.domain_name) ||
+          !/^(Subject|الموضوع): [^\r\n]{1,180}\n\n\S/u.test(o.draft)) continue;
+      list.push({ o, lead });
+    }
+    return list;
+  }
+  function showGroup(domain) {
+    const rows = reviewable(domain);
+    if (!rows.length) return message(t("لا عروض جاهزة للمراجعة", "No drafts ready for review"));
+    if (rows.some(({o}) => {
+      const field = document.getElementById("offer-" + o.id)?.querySelector("textarea");
+      return field && field.value !== o.draft;
+    })) fail(t("احفظ تعديلات المسودات أولًا.", "Save your draft edits first."));
+    const dialog = document.createElement("dialog");
+    dialog.className = "mailReview groupReview";
+    dialog.setAttribute("aria-labelledby","groupTitle");
+    dialog.innerHTML = `<div class="stack">
+      <div class="row"><h3 id="groupTitle">${t("مراجعة الإرسال التلقائي", "Review automatic sending")}</h3>
+        ${btn("closeDelivery",t("إغلاق", "Close"),"","link")}</div>
+      <small>${t("من", "From")} <bdi>${esc(delivery.sender)}</bdi></small>
+      <p>${t("راجع كل رسالة وتأكد من عدم مراسلة الشركة سابقًا. سيُفحص نطاق كل بريد محدد قبل إدراجه في قائمة Gmail. تُفحص القائمة كل ساعة، حتى ١٠ رسائل في كل تشغيل. المتابعات تحتاج موافقة مستقلة.",
+        "Check every message and previous correspondence. Each selected domain is checked for mail routing before queuing. Gmail sends up to ten approved messages per hourly run. Follow-ups require separate approval.")}</p>
+      ${rows.map(({o,lead},i)=>`<article class="reviewEntry">
+        <strong><bdi>${esc(o.company)}</bdi></strong>
+        <div><bdi dir="ltr">${esc(lead.contact_email)}</bdi> ${link(lead.source_url,t("المصدر","Source"))}</div>
+        <div class="delivery preview" dir="auto">${esc(o.draft)}</div>
+        <label class="check"><input type="checkbox" name="approveRow" value="${i}" autocomplete="off">
+          ${t("أوافق على هذا النص والعنوان ولديّ إذن بمراسلة هذا المستلم.", "I approve this exact message and address and have permission to contact this recipient.")}</label>
+        </article>`).join("")}
+      <div class="groupActions">
+        <small role="status"></small>
+        ${btn("approveGroup",t("إرسال المحدد تلقائيًا","Queue selected messages"),"","primary","send")}
+      </div></div>`;
+    const status = dialog.querySelector('[role="status"]');
+    const selected = () => Array.from(dialog.querySelectorAll('[name="approveRow"]:checked'));
+    const update = () => {
+      const n = selected().length;
+      status.textContent = t("الموافقات", "Approved") + " " + n + " / " + rows.length;
+      dialog.querySelector('[data-action="approveGroup"]').hidden = !n;
+    };
+    dialog.addEventListener("change",update);
+    update();
+    dialog.addEventListener("cancel",(e) => { if (busy) e.preventDefault(); });
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    dialog.queueSelected = async () => {
+      const picks = selected().map((box) => rows[Number(box.value)]);
+      if (!picks.length || !delivery.enabled) return;
+      dialog.querySelectorAll("input").forEach((box) => box.disabled = true);
+      const checks = [];
+      let queued = 0, uncertain = false;
+      status.textContent = t("جارٍ فحص البريد…", "Checking mail routing…");
+      for (let i = 0; i < picks.length; i += 4) {
+        const group = picks.slice(i,i+4);
+        const ok = await Promise.allSettled(group.map(({lead}) => verifyRecipient(lead)));
+        checks.push(...group.filter((_,j) => ok[j].status === "fulfilled"));
+      }
+      for (const {o,lead} of checks) {
+        status.textContent = t("جارٍ تسجيل الموافقات…", "Queuing approvals…");
+        try {
+          const {data: approved,error} = await db.rpc("outreach", {
+            op:"approve",target:o.id,address:lead.contact_email,content:o.draft,
+          });
+          if (error || approved !== true) { uncertain = true; break; }
+          queued++;
+        } catch { uncertain = true; break; }
+      }
+      dialog.close();
+      await refresh();
+      message(t("في قائمة الإرسال: ", "Queued: ") + queued + " / " + picks.length +
+        (queued < picks.length ? t(" · راجع حالة العروض الأخرى قبل أي تواصل.", " · Check the remaining statuses before contacting anyone.") : ""),
+        uncertain || queued < picks.length);
+    };
+    root.append(dialog);
+    dialog.showModal();
+  }
   function resultCard(r, i) {
     const email = r.contact?.state === "mx" && r.contact.email;
-    const existing = data.leads.find((l) =>
-      l.company.toLowerCase().replace(/\s/g, "") === r.company.toLowerCase().replace(/\s/g, "") ||
-      (email && l.contact_email?.toLowerCase() === email));
+    if (results.onlyEmail && !email) return "";
+    const existing = matchedLead(r);
     const draft = existing && data.offers.find((o) =>
       o.lead_id === existing.id && o.status === "draft" && existing.domain_name === results.domain);
     const action = draft
@@ -817,6 +939,7 @@ if (typeof document !== "undefined") {
       results
         ? `<div class="matches"><b>${esc(results.domain)} · ${esc(t(sectors[results.term], results.term))}</b><div class="subtle">${results.engine === "gemini" ? t("ترتيب بمساعدة Gemini · البريد المنشور أولًا", "Gemini-assisted ranking · public contacts first") : t("ترتيب محلي حسب كلمات الدومين، بدون Gemini", "Locally ranked by domain keywords, without Gemini")}</div>
     <small>${t("سجل MX يبيّن أن النطاق مهيّأ للبريد. راجع المصدر، فالفحص لا يثبت وجود الصندوق أو اهتمام الشركة.", "MX shows mail routing for a domain. Check the source. The mailbox and buying interest remain unconfirmed.")}</small>
+    ${researchTools()}
     ${results.items.map(resultCard).join("") || empty("research", t("لم نجد نتائج. جرّب قطاعًا آخر.", "No results. Try another sector."))}</div>`
         : ""
     }
@@ -1019,14 +1142,14 @@ if (typeof document !== "undefined") {
             " هو " +
             answer.items.length + ". عدد عناوين الأعمال المنشورة مع سجل MX صالح هو " + count +
             (delivery.enabled
-              ? ". احفظ شركة لتجهيز عرض بالإنجليزية للمراجعة."
+              ? ". جهّز العروض الإنجليزية وراجع كل عنوان ونص قبل الإرسال التلقائي."
               : ". يمكنك حفظ شركة ثم طلب مسودة لها."),
           "I found " +
             answer.items.length +
             " matches for " +
             term + ". Published addresses with MX records: " + count +
             (delivery.enabled
-              ? ". Save a company to prepare an English draft for review."
+              ? ". Prepare English drafts and approve each message before automatic sending."
               : ". Save a company, then ask for a draft."),
         ),
       );
@@ -1121,6 +1244,17 @@ if (typeof document !== "undefined") {
       );
     return `<div class="delivery row"><bdi dir="ltr">${esc(lead.contact_email)}</bdi>${btn("reviewDelivery", t("مراجعة وإرسال", "Review and send"), o.id, "primary", "send")}</div>`;
   }
+  async function verifyRecipient(lead) {
+      const { data: checked, error } = await db.functions.invoke("prospects", {
+        body: { verifyLead: lead.id },
+      });
+      if (error || !checked || checked.state === "unavailable")
+        fail(t("تعذّر فحص البريد الآن. أعد المحاولة لاحقًا.", "Could not check mail routing. Try again later."));
+      if (checked.state !== "mx")
+        fail(t("تحقق من العنوان. لم نجد سجل MX صالحًا.", "Check the address. No usable MX record found."));
+      if (checked.email !== lead.contact_email)
+        fail(t("تغيّر البريد. حدّث الصفحة قبل المراجعة.", "Recipient changed. Reload before reviewing."));
+  }
   function showDelivery(o, lead) {
     const dialog = document.createElement("dialog");
     dialog.className = "mailReview";
@@ -1142,7 +1276,7 @@ if (typeof document !== "undefined") {
       (o) => offerTab === "all" || o.status === offerTab,
     );
     return (
-      `<section class="stack"><div class="row"><h3>${t("مراجعة العروض", "Review offers")}</h3>${btn("reloadDelivery", t("تحديث الحالة", "Refresh status"), "", "link")}</div><p>${delivery.unavailable ? t("تعذّر تحميل حالة الإرسال. حدّث الحالة قبل التواصل.", "Delivery status unavailable. Refresh before contacting anyone.") : delivery.enabled ? t("بعد موافقتك، يفحص المساعد قائمة الانتظار كل ساعة ويرسل عبر Gmail. كل متابعة تحتاج موافقة جديدة. لا تسجّل تواصلًا يدويًا لعرض بانتظار الإرسال.", "After approval, the assistant checks the queue hourly and sends via Gmail. Approve each follow-up separately. Do not contact queued recipients manually.") : t("راجع المسودة وانسخها، ثم سجّل التواصل اليدوي بعد حصوله. الإرسال التلقائي غير مفعّل لهذا الحساب.", "Review and copy a draft, then log external contact. Automatic sending is off for this account.")}</p><div>${btn("go", label("leads"), "leads")}</div></section>` +
+      `<section class="stack"><div class="row"><h3>${t("مراجعة العروض", "Review offers")}</h3>${btn("reloadDelivery", t("تحديث الحالة", "Refresh status"), "", "link")}</div><p>${delivery.unavailable ? t("تعذّر تحميل حالة الإرسال. حدّث الحالة قبل التواصل.", "Delivery status unavailable. Refresh before contacting anyone.") : delivery.enabled ? t("بعد موافقتك، يفحص المساعد قائمة الانتظار كل ساعة ويرسل عبر Gmail. كل متابعة تحتاج موافقة جديدة. لا تسجّل تواصلًا يدويًا لعرض بانتظار الإرسال.", "After approval, the assistant checks the queue hourly and sends via Gmail. Approve each follow-up separately. Do not contact queued recipients manually.") : t("راجع المسودة وانسخها، ثم سجّل التواصل اليدوي بعد حصوله. الإرسال التلقائي غير مفعّل لهذا الحساب.", "Review and copy a draft, then log external contact. Automatic sending is off for this account.")}</p><div class="flex">${btn("go", label("leads"), "leads")}${offerTab !== "recorded" && reviewable().length > 1 ? btn("reviewGroup", t("مراجعة الإرسال التلقائي", "Review automatic sending"), "", "primary", "send") : ""}</div></section>` +
       `<div class="miniTabs flex">${["all", "draft", "recorded"].map((k) => btn("offerTab", k === "all" ? t("الكل", "All") : label(k), k, k === offerTab ? "on" : "")).join("")}</div>` +
       filtered(
         rows
@@ -1527,15 +1661,29 @@ if (typeof document !== "undefined") {
       offerTab = "all";
       go("offers", id);
     }
+    if (k === "filterContacts" && results) {
+      results.onlyEmail = !results.onlyEmail;
+      render();
+      root.querySelector(".researchTools")?.scrollIntoView({block:"nearest"});
+      return;
+    }
+    if (k === "prepareDrafts" && delivery.enabled) {
+      const prospects = newDrafts();
+      if (!prospects.length) return;
+      const portfolio_name = results.domain;
+      await query(db.rpc("prepare_contact_drafts", { portfolio_name, prospects }));
+      await refresh();
+      offerTab = "draft";
+      go("offers");
+      return showGroup(portfolio_name);
+    }
+    if (k === "reviewGroup") return showGroup(id);
+    if (k === "approveGroup") return b.closest("dialog").queueSelected();
     if (k === "addLead") {
       const r = results.items[Number(id)];
       await addLead({
         domain_name: results.domain,
-        company: r.company,
-        contact_email: r.contact?.state === "mx" ? r.contact.email : null,
-        website: cleanUrl(r.contact?.website),
-        source_url: cleanUrl(r.contact?.source || r.url),
-        fit: r.fit,
+        ...contactFields(r),
       });
     }
     if (k === "createOffer") {
@@ -1578,15 +1726,7 @@ if (typeof document !== "undefined") {
         );
       const lead = data.leads.find((x) => x.id === o.lead_id);
       message(t("جارٍ التحقق من نطاق البريد…", "Checking mail routing…"));
-      const { data: checked, error } = await db.functions.invoke("prospects", {
-        body: { verifyLead: lead.id },
-      });
-      if (error || !checked || checked.state === "unavailable")
-        fail(t("تعذّر فحص البريد الآن. أعد المحاولة لاحقًا.", "Could not check mail routing. Try again later."));
-      if (checked.state !== "mx")
-        fail(t("تحقق من العنوان. لم نجد سجل MX صالحًا.", "Check the address. No usable MX record found."));
-      if (checked.email !== lead.contact_email)
-        fail(t("تغيّر البريد. حدّث الصفحة قبل المراجعة.", "Recipient changed. Reload before reviewing."));
+      await verifyRecipient(lead);
       toast.hidden = true;
       return showDelivery(o, lead);
     }

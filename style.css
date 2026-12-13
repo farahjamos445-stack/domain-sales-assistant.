@@ -2057,3 +2057,48 @@ html[dir="rtl"] .composer svg {
     font-size: 15px;
   }
 }
+.researchTools {
+  gap: 8px;
+  margin-block: 12px;
+}
+.researchTools button {
+  padding: 9px 13px;
+  font-size: 13px;
+}
+.groupReview {
+  width: min(680px, 94vw);
+  overscroll-behavior: contain;
+}
+.reviewEntry {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-block-start: 20px;
+  min-width: 0;
+}
+.reviewEntry a {
+  margin-inline-start: 8px;
+  font-size: 13px;
+}
+.reviewEntry .check {
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--soft);
+  cursor: pointer;
+}
+.reviewEntry .check:has(:checked) {
+  box-shadow: inset 0 0 0 1px var(--mint);
+}
+.groupActions {
+  position: sticky;
+  bottom: 0;
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+  background: var(--card);
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}

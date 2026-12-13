@@ -147,9 +147,10 @@ async function inspect(item, signal) {
   } catch { return { state: "unavailable", website }; }
 }
 export async function enrich(items) {
-  const deadline = AbortSignal.timeout(12500);
-  const pending = items.filter((r) => r.directory || r.qid).slice(0, 10);
-  await Promise.all(Array.from({ length: 4 }, async () => {
+  const deadline = AbortSignal.timeout(19000);
+  const pending = items.filter((r) => r.directory || r.qid)
+    .sort((a,b) => Number(!!b.directory) - Number(!!a.directory)).slice(0, 30);
+  await Promise.all(Array.from({ length: 5 }, async () => {
     while (pending.length && !deadline.aborted) {
       const item = pending.shift();
       const signal = AbortSignal.any([deadline, AbortSignal.timeout(7000)]);
