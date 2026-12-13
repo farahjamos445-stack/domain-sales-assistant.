@@ -25,10 +25,15 @@ function rankLocal(items, domain) {
       .reduce((n, w) => n + w.length, 0);
   return [...items].sort((a, b) => score(b) - score(a));
 }
+// Keep the connected sender's company correspondence independent of the UI.
+function draftLanguage(uiLanguage, mailbox) {
+  return mailbox.enabled ? "en" : uiLanguage;
+}
 function offer(d, l, lang, follow = false) {
   const name = d.name,
-    company = l.company,
-    fit = l.fit || "";
+    company = l.company.replace(/[\r\n]+/g, " ").trim(),
+    fit = (l.fit || "").replace(/[\r\n]+/g, " ").trim();
+  const title = follow ? "Following up on " + name : name + " for " + company;
   const copy =
     lang === "ar"
       ? `الموضوع: ${follow ? "متابعة بشأن" : "فرصة امتلاك"} ${name}
@@ -40,12 +45,13 @@ ${follow ? "أتابع معكم بخصوص" : "أود أن أعرض عليكم"}
 
 مع التحية،
 Brainixy`
-      : `Subject: ${follow ? "Following up on" : "Domain opportunity ·"} ${name}
+      : `Subject: ${title.length <= 180 ? title : "Domain acquisition inquiry"}
 
 Hello ${company} team,
 
-${follow ? "I’m following up about" : "I’d like to introduce"} ${name}. ${fit}
-Would you be open to discussing a transfer of the domain to ${company}?
+${follow ? "I’m following up on my offer to sell" : "I’m reaching out to offer"} ${name}${follow ? "." : " for sale."}${fit && !/\p{Script=Arabic}/u.test(fit) ? " " + fit : ""}
+
+${follow ? "Is the domain of interest to your team? If not, I’ll leave it here." : "Would you be open to discussing a transfer of the domain to " + company + "?"}
 
 Best regards,
 Brainixy`;
@@ -121,7 +127,11 @@ function detectSector(text, sectors) {
       ]),
     )
     .sort((a, b) => b[0].length - a[0].length);
-  return matches.find(([word]) => normalized.includes(word))?.[1] || "";
+  const found = matches.find(([word]) => normalized.includes(word))?.[1];
+  if (found) return found;
+  if (sectors.Payments && /^pay[a-z0-9-]*\.[a-z]/.test(normalized))
+    return "Payments";
+  return "";
 }
 
 function cooldownSeconds(until, now = Date.now()) {
@@ -135,6 +145,7 @@ if (typeof module !== "undefined")
     activitySeries,
     detectSector,
     rankLocal,
+    draftLanguage,
     offer,
     hasPrice,
     domainPattern,
@@ -170,6 +181,7 @@ if (typeof document !== "undefined") {
   });
   let data = blank(),
     delivery = {};
+  const writingLanguage = () => draftLanguage(lang, delivery);
   const t = (ar, en) => (lang === "ar" ? ar : en);
   const words = {
     home: ["نظرة عامة", "Overview"],
@@ -751,7 +763,7 @@ if (typeof document !== "undefined") {
               )
             : existing.draft,
         );
-      const draft = offer({ name }, match, lang, kind === "follow");
+      const draft = offer({ name }, match, writingLanguage(), kind === "follow");
       validateDraft(draft, name);
       await save("offers", { ...association(match), draft, kind });
       return respond(
@@ -811,7 +823,7 @@ if (typeof document !== "undefined") {
     try {
       thread.lastElementChild.scrollIntoView({ block: "nearest" });
       const { data: answer, error } = await db.functions.invoke("prospects", {
-        body: { term, lang, consent: true, ai: useAI },
+        body: { term, lang: writingLanguage(), consent: true, ai: useAI },
       });
       if (error)
         return respond(
@@ -824,7 +836,7 @@ if (typeof document !== "undefined") {
         );
       if (answer.engine !== "gemini") {
         answer.items = rankLocal(answer.items, name);
-        if (lang === "ar")
+        if (writingLanguage() === "ar")
           for (const r of answer.items)
             r.fit = "قد يصلح الاسم لصفحة مخصصة لمجال " + sectors[term] + ".";
       }
@@ -835,12 +847,16 @@ if (typeof document !== "undefined") {
             sectors[term] +
             " هو " +
             answer.items.length +
-            ". يمكنك حفظ شركة ثم طلب مسودة لها.",
+            (delivery.enabled
+              ? ". احفظ شركة لتجهيز عرض بالإنجليزية للمراجعة."
+              : ". يمكنك حفظ شركة ثم طلب مسودة لها."),
           "I found " +
             answer.items.length +
             " matches for " +
             term +
-            ". Save a company, then ask for a draft.",
+            (delivery.enabled
+              ? ". Save a company to prepare an English draft for review."
+              : ". Save a company, then ask for a draft."),
         ),
       );
     } catch {
@@ -869,7 +885,7 @@ if (typeof document !== "undefined") {
       input(
         "fit",
         t(
-          "جملة توضح ملاءمة الدومين للعميل",
+          delivery.enabled ? "جملة بالإنجليزية توضح ملاءمة الدومين للشركة" : "جملة توضح ملاءمة الدومين للعميل",
           "Personalized sentence about domain fit",
         ),
         l?.fit,
@@ -893,6 +909,9 @@ if (typeof document !== "undefined") {
   }
   function leads() {
     return (
+      (delivery.enabled
+        ? `<p>${t("عند إضافة شركة، تُحفظ مسودة بالإنجليزية في العروض. راجع النص والبريد ووافق على الإرسال لكل شركة على حدة.", "Adding a company creates an English draft in Offers. Review and approve each message and recipient separately.")}</p>`
+        : "") +
       (active().length
         ? `<section><h2>${t("إضافة عميل", "Add a lead")}</h2><form id="lead" class="fields">${domainSelect()}${input("company", t("الشركة", "Company"), "", "text", 'maxlength="150" required')}${contacts()}${submit(t("إضافة العميل", "Add lead"))}</form></section>`
         : needDomain()) + filtered(data.leads.map(leadCard).join(""))
@@ -1093,6 +1112,23 @@ if (typeof document !== "undefined") {
     company: l.company,
     domain_name: l.domain_name,
   });
+  async function addLead(fields) {
+    const lead = await save("leads", fields);
+    if (!delivery.enabled || !eligible(lead) || lead.status !== "new") return;
+    // A draft is independent of authorization. Only the review dialog queues it.
+    try {
+      const draft = offer({ name: lead.domain_name }, lead, writingLanguage());
+      validateDraft(draft, lead.domain_name);
+      await save("offers", { ...association(lead), draft, kind: "initial" });
+      message(
+        /\p{Script=Arabic}/u.test(lead.fit || "")
+          ? t("حُفظ العرض بالإنجليزية دون الجملة العربية. خصّصه قبل الموافقة.", "English draft saved without the Arabic sentence. Personalize it before approval.")
+          : t("حُفظ عرض بالإنجليزية للمراجعة. لم يُرسل.", "English draft saved for review. Nothing was sent."),
+      );
+    } catch {
+      message(t("حُفظ العميل. تحقّق من المسودة في العروض وراجع بيانات العميل.", "Lead saved. Check Offers for a draft and review the lead details."), true);
+    }
+  }
   function cleanUrl(url) {
     if (!url) return null;
     if (!safeUrl(url))
@@ -1170,7 +1206,7 @@ if (typeof document !== "undefined") {
       f.website = cleanUrl(f.website);
       f.contact_email = f.contact_email.toLowerCase() || null;
       if (a.lead) f.follow_up = f.follow_up || null;
-      return save("leads", f, a.lead);
+      return a.lead ? save("leads", f, a.lead) : addLead(f);
     }
     if (form.id === "negotiation" || a.note) {
       if (!a.note)
@@ -1305,7 +1341,7 @@ if (typeof document !== "undefined") {
     }
     if (k === "addLead") {
       const r = results.items[Number(id)];
-      await save("leads", {
+      await addLead({
         domain_name: results.domain,
         company: r.company,
         source_url: cleanUrl(r.url),
@@ -1315,7 +1351,7 @@ if (typeof document !== "undefined") {
     if (k === "createOffer") {
       const l = data.leads.find((x) => x.id === id),
         follow = l.status !== "new";
-      const draft = offer({ name: l.domain_name }, l, lang, follow);
+      const draft = offer({ name: l.domain_name }, l, writingLanguage(), follow);
       validateDraft(draft, l.domain_name);
       const row = await save("offers", {
         ...association(l),

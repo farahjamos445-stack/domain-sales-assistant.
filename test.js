@@ -139,8 +139,24 @@ const a = { company: "ABC", detail: "Group" },
   b = { company: "Solar Systems", detail: "US" };
 assert.equal(require("./app").rankLocal([a, b], "solarhub.com")[0], b);
 
-const { activitySeries, detectSector } = require("./app");
+const { activitySeries, detectSector, draftLanguage } = require("./app");
 const sectors = require("./supabase/functions/prospects/sectors.json");
+assert.equal(detectSector("payexample.test", sectors), "Payments");
+assert.equal(draftLanguage("ar", {}), "ar");
+assert.equal(draftLanguage("ar", { enabled: false }), "ar");
+for (const ui of ["ar", "en"]) {
+  const lang = draftLanguage(ui, { enabled: true });
+  assert.equal(lang, "en");
+  for (const follow of [false, true]) {
+    const draft = offer(d, { ...l, fit: "جملة عربية" }, lang, follow);
+    assert.match(draft, /^Subject: [^\r\n]{1,180}\n\nHello Example Studio team,/);
+    assert.doesNotMatch(draft, /\p{Script=Arabic}/u);
+    assert.ok(draft.split("\n\n").slice(1).join(" ").includes(d.name));
+    assert.equal(draft.includes("following up"), follow);
+    assert.equal(hasPrice(draft, d.name), false);
+  }
+}
+assert.match(offer(d, { ...l, company: "Test\nTeam" }, "en"), /^Subject: example.com for Test Team\n\n/);
 assert.equal(detectSector("fintechmarket.com", sectors), "Fintech");
 assert.equal(detectSector("solarhub.com", sectors), "Solar energy");
 assert.equal(

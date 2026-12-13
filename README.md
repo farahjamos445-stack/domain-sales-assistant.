@@ -32,6 +32,8 @@ One company and normalized email per account, one initial draft and one follow-u
 
 ## Approved Gmail delivery
 
+For the verified Gmail sender, saving a new lead from either the agent or the Leads page also prepares an English draft for review. The interface can remain in Arabic. Use English for the fit sentence. The app omits Arabic sentences from English drafts and prompts the sender to personalize them. Editing a lead leaves existing draft text intact. A saved draft never queues email. Check prior external correspondence before approving each message.
+
 Only the verified account bound in brainixy_private.outreach_sender can approve a saved offer for the exact lead address. The binding is managed privately outside source control. Every follow-up requires its own approval. Editing the address, draft, lead status or domain status invalidates pending approvals. The owner can cancel queued offers. Other users retain manual delivery.
 
 The owner's hourly ChatGPT task uses the connected Gmail account and Supabase connector, independently of Render. It processes up to ten approvals at a time. The private claim_outreach function accepts only the configured mailbox and rechecks eligibility. It reserves a row before Gmail is called. Only a confirmed Gmail message ID passed to finish_outreach marks the offer recorded. An ambiguous result stays locked for manual reconciliation against Gmail Sent. Never resend automatically after a timeout. Approvals expire after 48 hours. Pausing the task or disconnecting either connector stops processing. Disable the private sender binding as well when decommissioning it.
