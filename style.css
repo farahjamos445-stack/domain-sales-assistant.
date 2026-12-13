@@ -1733,3 +1733,23 @@ html[dir="rtl"] .composer svg {
   opacity: 0.8;
   cursor: default;
 }
+.foundContact,
+.contactNote {
+  display: block;
+  margin-block-start: 8px;
+}
+.foundContact {
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--mint);
+}
+.foundContact bdi {
+  display: block;
+  font-size: 15px;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.foundContact span {
+  color: var(--mint);
+  margin-inline-end: 8px;
+}

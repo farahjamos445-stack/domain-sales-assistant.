@@ -24,7 +24,11 @@ The migrations extend the four original owner-scoped tables. They require the ex
 
 ## Research and outreach
 
-Deploy supabase/functions/prospects with JWT verification enabled and all three files together. Authenticated users may perform 12 searches per day. Only a fixed sector goes to [Wikipedia](https://www.wikipedia.org/) and [GLEIF](https://www.gleif.org/). Verify each source and the company's status before saving. Domain scoring runs locally.
+Deploy supabase/functions/prospects with JWT verification enabled and all four files together. Authenticated users may perform 12 searches per day. Only a fixed sector goes to [Wikipedia](https://www.wikipedia.org/) and [GLEIF](https://www.gleif.org/). Verify each source and the company's status before saving. Domain scoring runs locally.
+
+With `contacts: true` and explicit research consent, the agent looks up company websites using Wikidata property P856 from Wikipedia results. Payments and Fintech searches also include a small set of reviewed company pages. These entries contain public URLs only. No emails are prefilled. The agent checks up to ten candidates per search, looking at a home page and at most one linked contact page per company. Only HTTPS on the same domain (including the www variant) is followed. The function rejects non-public DNS answers, limits response size and time, and does not accept a website URL from the client.
+
+A public role address must match the company site and have a usable DNS MX record. The resolver receives only the hostname. The application uses Google Public DNS with Cloudflare as a fallback. The address, website and source link are saved with the lead only when selected. Unavailable pages, obfuscation, missing website records, other email domains and missing MX records can leave candidates without an address. DNS cannot confirm a particular mailbox or permission to contact it. No SMTP probes or test messages are sent.
 
 Optional Gemini 3.1 Flash-Lite ranking requires explicit opt-in and both GEMINI_API_KEY and GEMINI_FREE_ONLY=true in Supabase Edge Function secrets. Only set these for a verified free-tier Google project with billing disabled. The flag is an operator assertion. It cannot inspect billing. Requests contain the sector, language and public candidates. No paid fallback is configured. Without those secrets or if ranking fails, the app keeps public results.
 
@@ -33,6 +37,8 @@ One company and normalized email per account, one initial draft and one follow-u
 ## Approved Gmail delivery
 
 For the verified Gmail sender, saving a new lead from either the agent or the Leads page also prepares an English draft for review. The interface can remain in Arabic. Use English for the fit sentence. The app omits Arabic sentences from English drafts and prompts the sender to personalize them. Editing a lead leaves existing draft text intact. A saved draft never queues email. Check prior external correspondence before approving each message.
+
+When the sender opens a review, the app asks the authenticated prospects function to recheck MX for a saved lead by ID. It uses the caller's Supabase token and RLS to read the address and checks the enabled sender via the list operation. The review dialog stays closed if the address changed, the DNS check failed, or no usable MX was found. The database independently matches the approved recipient and text to the saved lead and draft.
 
 Only the verified account bound in brainixy_private.outreach_sender can approve a saved offer for the exact lead address. The binding is managed privately outside source control. Every follow-up requires its own approval. Editing the address, draft, lead status or domain status invalidates pending approvals. The owner can cancel queued offers. Other users retain manual delivery.
 

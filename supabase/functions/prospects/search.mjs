@@ -1,3 +1,19 @@
+import { enrich } from "./contacts.mjs";
+// Seed public company pages for payments. Addresses always come from live pages.
+const paymentPages = [
+  ["Paymennt", "https://www.paymennt.com/contact-us/", "Merchant payment links and subscriptions"],
+  ["PaySky", "https://paysky.io/contact/", "QR and digital payments"],
+  ["NymCard", "https://www.nymcard.com/company/contact", "Embedded payments and card issuing"],
+  ["Payneteasy", "https://payneteasy.com/", "Payment gateways and orchestration"],
+];
+function directory(term, lang) {
+  if (!["Payments", "Fintech"].includes(term)) return [];
+  return paymentPages.map(([company,url,detail]) => ({
+    company, url, detail, directory: true, source: company,
+    fit: lang === "en" ? "The name could give your " + detail.toLowerCase() + " a dedicated home online."
+      : "قد يناسب الاسم صفحة مخصصة لحلول الدفع لدى شركتكم.",
+  }));
+}
 // Never forward provider error bodies, credentials or exception text to users.
 class RankingError extends Error {}
 // Accept a single copied dotenv value. Never pass a label, partial key,
@@ -73,7 +89,8 @@ async function encyclopedia(term) {
     gsrnamespace: "0",
     format: "json",
     formatversion: "2",
-    prop: "description",
+    prop: "description|pageprops",
+    ppprop: "wikibase_item",
   });
   const result = await data(base + "/w/api.php?" + q);
   if (result.error) throw Error("source");
@@ -89,6 +106,7 @@ async function encyclopedia(term) {
       company: p.title,
       detail: p.description,
       source: "Wikipedia",
+      qid: p.pageprops?.wikibase_item,
       url: base + "/?curid=" + p.pageid,
     }));
 }
@@ -145,15 +163,14 @@ async function rank(key, lang, term, items) {
   if (!results.length) throw new RankingError("EMPTY_RANKING");
   return results.slice(0, 6);
 }
-export async function search({ term, lang }, key) {
+async function candidates({ term, lang }, key, seeds) {
   const sources = await Promise.allSettled([
     encyclopedia(term),
     registry(term),
   ]);
-  if (sources.every((s) => s.status === "rejected")) throw Error("offline");
+  if (!seeds.length && sources.every((s) => s.status === "rejected")) throw Error("offline");
   const names = new Set();
-  const items = sources
-    .flatMap((s) => s.value || [])
+  const items = [...seeds, ...sources.flatMap((s) => s.value || [])]
     .filter(({ company }) => {
       const name = company.trim().toLowerCase();
       if (!name || company.length > 150 || names.has(name)) return false;
@@ -184,10 +201,25 @@ export async function search({ term, lang }, key) {
     reason,
     items: items.slice(0, 10).map((item) => ({
       ...item,
-      fit:
+      fit: item.fit || (
         lang === "ar"
           ? "قد يصلح الاسم لصفحة مخصصة لمجال " + term + "."
-          : "The name could be used for a dedicated " + term + " page.",
+          : "The name could be used for a dedicated " + term + " page."),
     })),
   };
+}
+
+
+export async function search({ term, lang, contacts = false }, key) {
+  const seeds = contacts ? directory(term, lang) : [];
+  const result = await candidates({ term, lang }, key, seeds);
+  if (contacts) {
+    const ranked = result.items;
+    const pages = seeds.map((s) => ranked.find((r) => r.directory && r.company === s.company) || s);
+    const rest = ranked.filter((r) => !r.directory);
+    result.items = await enrich([...pages, ...rest]);
+    result.items.sort((a, b) => Number(!!b.contact?.email) - Number(!!a.contact?.email)
+      || (ranked.includes(a) ? ranked.indexOf(a) : 99) - (ranked.includes(b) ? ranked.indexOf(b) : 99));
+  }
+  return result;
 }

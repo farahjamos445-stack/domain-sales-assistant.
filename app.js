@@ -333,8 +333,8 @@ if (typeof document !== "undefined") {
       [
         t("كيف يختار الوكيل الشركات؟", "How does the agent find buyers?"),
         t(
-          "يبحث باسم القطاع في ويكيبيديا وسجل GLEIF. يمكنك اختيار Gemini لترتيب النتائج، أو ترتيبها محليًا بكلمات الدومين. الترشيح لا يعني أن الشركة طلبت الشراء.",
-          "It searches Wikipedia and GLEIF by sector. Choose Gemini ranking or local keyword matching. A suggestion does not indicate buying interest.",
+          "يبحث بالقطاع في ويكيبيديا وسجل GLEIF، ويراجع مواقع الشركات بحثًا عن بريد أعمال منشور. يمكنك اختيار Gemini لترتيب النتائج، أو ترتيبها محليًا بكلمات الدومين. الترشيح لا يعني أن الشركة طلبت الشراء.",
+          "It searches Wikipedia and GLEIF by sector and checks company sites for public business addresses. Choose Gemini ranking or local keyword matching. A suggestion does not indicate buying interest.",
         ),
       ],
       [
@@ -632,13 +632,38 @@ if (typeof document !== "undefined") {
     chat = [];
     results = null;
   }
+  function contactInfo(r) {
+    const c = r.contact;
+    if (c?.state === "mx" && c.email)
+      return `<span class="foundContact"><bdi dir="ltr">${esc(c.email)}</bdi>
+        <span>${t("منشور على موقع الشركة · سجل MX موجود", "Published on company website · MX found")}</span>
+        ${link(c.source, t("صفحة البريد", "Email source"))}</span>`;
+    const detail = c?.state === "invalid"
+      ? t("لم نجد سجل MX صالحًا", "No usable MX record")
+      : c?.state === "missing"
+        ? t("لم نعثر على بريد أعمال منشور", "No published business address found")
+        : t("تعذّر التحقق من بريد الشركة", "Could not verify a business address");
+    return `<span class="contactNote">${detail} ${link(c?.website, t("موقع الشركة", "Website"))}</span>`;
+  }
+  function resultCard(r, i) {
+    const email = r.contact?.state === "mx" && r.contact.email;
+    const existing = data.leads.find((l) =>
+      l.company.toLowerCase().replace(/\s/g, "") === r.company.toLowerCase().replace(/\s/g, "") ||
+      (email && l.contact_email?.toLowerCase() === email));
+    const draft = existing && data.offers.find((o) =>
+      o.lead_id === existing.id && o.status === "draft" && existing.domain_name === results.domain);
+    const action = draft
+      ? btn("viewOffer", t("عرض المسودة", "View draft"), draft.id)
+      : existing
+        ? btn("lead", t("محفوظ", "Saved"), existing.id)
+        : btn("addLead", email ? t("حفظ مع البريد", "Save with email") : t("حفظ دون بريد", "Save without email"), i);
+    return item(r.company, esc(r.detail) + " · " + link(r.url, r.source) +
+      "<br>" + esc(r.fit) + contactInfo(r), action);
+  }
   function research() {
     if (!active().length) return needDomain();
     if (!active().some((d) => d.name === selectedDomain))
       pickDomain(active()[0].name);
-    const saved = new Set(
-      data.leads.map((l) => l.company.toLowerCase().replace(/\s/g, "")),
-    );
 
     const intro = t(
       "أهلًا! أقدر أبحث عن مشترين محتملين أو أراجع معك عروض هذا الدومين.",
@@ -653,14 +678,14 @@ if (typeof document !== "undefined") {
     ${chat.map((entry) => `<p class="${entry.role}" dir="auto">${esc(entry.text)}</p>`).join("")}
     ${
       results
-        ? `<div class="matches"><b>${esc(results.domain)} · ${esc(t(sectors[results.term], results.term))}</b><div class="subtle">${results.engine === "gemini" ? t("مرتبة باستخدام Gemini", "Ranked by Gemini") : t("ترتيب محلي حسب كلمات الدومين، بدون Gemini", "Locally ranked by domain keywords, without Gemini")}</div>
-    <small>${t("راجع المصدر. الترشيح لا يعني اهتمام الشركة بالشراء.", "Check the source. A suggestion does not imply buying interest.")}</small>
-    ${results.items.map((r, i) => item(r.company, esc(r.detail) + " · " + link(r.url, r.source) + "<br>" + esc(r.fit), saved.has(r.company.toLowerCase().replace(/\s/g, "")) ? t("محفوظ", "Saved") : btn("addLead", t("إضافة عميل", "Add lead"), i))).join("") || empty("research", t("لم نجد نتائج. جرّب قطاعًا آخر.", "No results. Try another sector."))}</div>`
+        ? `<div class="matches"><b>${esc(results.domain)} · ${esc(t(sectors[results.term], results.term))}</b><div class="subtle">${results.engine === "gemini" ? t("ترتيب بمساعدة Gemini · البريد المنشور أولًا", "Gemini-assisted ranking · public contacts first") : t("ترتيب محلي حسب كلمات الدومين، بدون Gemini", "Locally ranked by domain keywords, without Gemini")}</div>
+    <small>${t("سجل MX يبيّن أن النطاق مهيّأ للبريد. راجع المصدر، فالفحص لا يثبت وجود الصندوق أو اهتمام الشركة.", "MX shows mail routing for a domain. Check the source. The mailbox and buying interest remain unconfirmed.")}</small>
+    ${results.items.map(resultCard).join("") || empty("research", t("لم نجد نتائج. جرّب قطاعًا آخر.", "No results. Try another sector."))}</div>`
         : ""
     }
     </div>
     <div class="flex prompts">${[t("سوّق لي هذا الدومين", "Market this domain"), t("اقترح قطاعًا", "Suggest a sector"), t("ملخص الدومين", "Domain summary"), t("جهّز عرضًا", "Prepare a draft")].map((x) => btn("prompt", x, x)).join("")}</div>
-    <label class="check"><input type="checkbox" name="consent" ${consent ? "checked" : ""}>${t("أوافق على البحث باسم القطاع فقط في ويكيبيديا وGLEIF.", "Search Wikipedia and GLEIF using the sector name only.")}</label>
+    <label class="check"><input type="checkbox" name="consent" ${consent ? "checked" : ""}>${t("أوافق على البحث بالقطاع في المصادر العامة ومواقع الشركات وفحص سجلات البريد.", "Search public sources by sector, check company sites and verify mail routing.")}</label>
     <label class="check"><input type="checkbox" name="ai" ${useAI ? "checked" : ""}>${t("استخدم Gemini لترتيب النتائج العامة. قد تستخدم Google المدخلات لتحسين خدماتها.", "Rank public results with Gemini. Google may use inputs to improve its services.")}</label>
     <div class="composer"><input name="prompt" autocomplete="off" maxlength="350" dir="auto" aria-label="${t("رسالتك", "Message")}" placeholder="${t("مثال، ابحث عن شركات الطاقة الشمسية", "Try finding solar energy companies")}"><button class="primary" aria-label="${t("إرسال للوكيل", "Ask agent")}">${icon("send")}</button></div>
     <small>${t("١٢ عملية بحث يوميًا. نص المحادثة واسم الدومين لا يُرسلان، وتختفي المحادثة عند تغيير الدومين أو تحديث الصفحة.", "12 searches daily. Your message and domain stay local. Switching domains or reloading clears chat.")}</small>
@@ -782,7 +807,7 @@ if (typeof document !== "undefined") {
     if (mentioned) selectedSector = mentioned;
     if (
       !mentioned &&
-      !/سوق|ابحث|بحث|شركات|مشتر|عملاء|تسويق|market|search|buyer|lead|find|research/.test(
+      !/سوق|ابحث|بحث|شركات|مشتر|عملاء|تسويق|ايميل|بريد|email|contact|market|search|buyer|lead|find|research/.test(
         request,
       )
     )
@@ -815,15 +840,15 @@ if (typeof document !== "undefined") {
       "beforeend",
       '<p class="reply">' +
         t(
-          "أبحث عن شركات وأراجع النتائج…",
-          "Finding companies and checking matches…",
+          "أبحث عن الشركات وبريدها المنشور وأفحص سجلات MX…",
+          "Checking company sites and mail routing…",
         ) +
         "</p>",
     );
     try {
       thread.lastElementChild.scrollIntoView({ block: "nearest" });
       const { data: answer, error } = await db.functions.invoke("prospects", {
-        body: { term, lang: writingLanguage(), consent: true, ai: useAI },
+        body: { term, lang: writingLanguage(), consent: true, ai: useAI, contacts: true },
       });
       if (error)
         return respond(
@@ -840,20 +865,23 @@ if (typeof document !== "undefined") {
           for (const r of answer.items)
             r.fit = "قد يصلح الاسم لصفحة مخصصة لمجال " + sectors[term] + ".";
       }
+      const hasContact = (r) => Number(r.contact?.state === "mx" && !!r.contact.email);
+      answer.items.sort((a, b) => hasContact(b) - hasContact(a));
+      const count = answer.items.filter(hasContact).length;
       results = { ...answer, term, domain: name };
       respond(
         t(
           "عدد الترشيحات في قطاع " +
             sectors[term] +
             " هو " +
-            answer.items.length +
+            answer.items.length + ". عدد عناوين الأعمال المنشورة مع سجل MX صالح هو " + count +
             (delivery.enabled
               ? ". احفظ شركة لتجهيز عرض بالإنجليزية للمراجعة."
               : ". يمكنك حفظ شركة ثم طلب مسودة لها."),
           "I found " +
             answer.items.length +
             " matches for " +
-            term +
+            term + ". Published addresses with MX records: " + count +
             (delivery.enabled
               ? ". Save a company to prepare an English draft for review."
               : ". Save a company, then ask for a draft."),
@@ -957,6 +985,7 @@ if (typeof document !== "undefined") {
     dialog.innerHTML = `<div class="stack"><h3 id="reviewTitle">${t("تأكيد الإرسال عبر Gmail", "Confirm Gmail delivery")}</h3>
       <div>${t("من", "From")} <bdi dir="ltr">${esc(delivery.sender)}</bdi><br>
       ${t("إلى", "To")} <bdi>${esc(o.company)}</bdi> · <bdi dir="ltr">${esc(lead.contact_email)}</bdi></div>
+      <small>${t("تم فحص سجل MX الآن. راجع عنوان المستلم وسجل مراسلاتك السابقة.", "MX checked just now. Review the recipient and your previous correspondence.")} ${link(lead.source_url, t("المصدر", "Source"))}</small>
       <div class="delivery preview" dir="auto">${esc(o.draft)}</div>
       <small>${t("ستُرسل هذه الرسالة مرة واحدة عند فحص قائمة الانتظار كل ساعة. يمكنك إلغاؤها قبل بدء الإرسال. تنتهي الموافقة بعد ٤٨ ساعة.", "The hourly task will send this message once. Cancel before sending begins. Approval expires in 48 hours.")}</small>
       <label class="check"><input type="checkbox" name="authorized">${t("راجعت النص والعنوان ولديّ إذن بمراسلة هذا المستلم.", "I reviewed the text and address and have permission to contact this recipient.")}</label>
@@ -1344,7 +1373,9 @@ if (typeof document !== "undefined") {
       await addLead({
         domain_name: results.domain,
         company: r.company,
-        source_url: cleanUrl(r.url),
+        contact_email: r.contact?.state === "mx" ? r.contact.email : null,
+        website: cleanUrl(r.contact?.website),
+        source_url: cleanUrl(r.contact?.source || r.url),
         fit: r.fit,
       });
     }
@@ -1386,10 +1417,19 @@ if (typeof document !== "undefined") {
             "Start with “Subject: Your title”, a blank line and your message. Include the domain name.",
           ),
         );
-      return showDelivery(
-        o,
-        data.leads.find((x) => x.id === o.lead_id),
-      );
+      const lead = data.leads.find((x) => x.id === o.lead_id);
+      message(t("جارٍ التحقق من نطاق البريد…", "Checking mail routing…"));
+      const { data: checked, error } = await db.functions.invoke("prospects", {
+        body: { verifyLead: lead.id },
+      });
+      if (error || !checked || checked.state === "unavailable")
+        fail(t("تعذّر فحص البريد الآن. أعد المحاولة لاحقًا.", "Could not check mail routing. Try again later."));
+      if (checked.state !== "mx")
+        fail(t("تحقق من العنوان. لم نجد سجل MX صالحًا.", "Check the address. No usable MX record found."));
+      if (checked.email !== lead.contact_email)
+        fail(t("تغيّر البريد. حدّث الصفحة قبل المراجعة.", "Recipient changed. Reload before reviewing."));
+      toast.hidden = true;
+      return showDelivery(o, lead);
     }
     if (k === "approveDelivery" || k === "cancelDelivery") {
       const args = { op: "cancel", target: id };

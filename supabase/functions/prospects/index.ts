@@ -1,5 +1,6 @@
 import sectors from "./sectors.json" with { type: "json" };
 import { search } from "./search.mjs";
+import { checkMX } from "./contacts.mjs";
 const allowed = [
   "https://brainixy.com",
   "https://www.brainixy.com",
@@ -30,7 +31,30 @@ Deno.serve(async (req) => {
     if (!user.ok || !(await user.json()).email_confirmed_at)
       return reply({}, 401);
     if (Number(req.headers.get("content-length")) > 1400) return reply({}, 413);
-    const { term, lang, consent, ai } = await req.json().catch(() => ({}));
+    const { term, lang, consent, ai, contacts, verifyLead } = await req.json().catch(() => ({}));
+    if (verifyLead !== undefined) {
+      if (typeof verifyLead !== "string" ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(verifyLead))
+        return reply({}, 400);
+      // Gmail reviews do not consume one of the user's daily company searches.
+      const access = await fetch(base + "/rest/v1/rpc/outreach", {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "list" }),
+      });
+      if (!access.ok) return reply({}, 503);
+      if ((await access.json())?.enabled !== true) return reply({}, 403);
+      // Resolve only the domain of an existing lead visible under the caller's RLS.
+      const record = await fetch(base + "/rest/v1/leads?select=contact_email&id=eq." + verifyLead, { headers: auth });
+      if (!record.ok) return reply({}, 503);
+      const [lead] = await record.json();
+      if (!lead) return reply({}, 404);
+      const email = lead.contact_email || "";
+      if (email.length > 254 || !/^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@[a-z0-9.-]+$/i.test(email) ||
+        email.indexOf("@") > 64) return reply({ state: "invalid" });
+      const state = await checkMX(email.split("@")[1].toLowerCase());
+      return reply({ state, email });
+    }
     if (
       consent !== true ||
       typeof term !== "string" ||
@@ -49,7 +73,7 @@ Deno.serve(async (req) => {
       ai === true && Deno.env.get("GEMINI_FREE_ONLY") === "true"
         ? Deno.env.get("GEMINI_API_KEY")
         : undefined;
-    return reply(await search({ term, lang }, key));
+    return reply(await search({ term, lang, contacts: contacts === true }, key));
   } catch {
     return reply({}, 503);
   }
