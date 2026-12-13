@@ -317,6 +317,83 @@ if (typeof document !== "undefined") {
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     dialog.showModal();
   }
+  const publicEmail = "farahjamos445@gmail.com";
+  const emailLink = () =>
+    `<a class="contactAddress" href="mailto:${publicEmail}">${icon("offers")}<bdi dir="ltr">${publicEmail}</bdi></a>`;
+  const policyTitles = () => ({
+    terms: t("شروط الاستخدام", "Terms of use"),
+    privacy: t("سياسة الخصوصية", "Privacy policy"),
+    refunds: t("سياسة الاسترجاع", "Refund policy"),
+  });
+  function publicFooter() {
+    const quick = [
+      ["top", t("الرئيسية", "Home")],
+      ["features", t("المزايا", "Features")],
+      ["pricing", t("الأسعار", "Pricing")],
+      ["faq", t("الأسئلة الشائعة", "FAQ")],
+    ];
+    return `<footer class="siteFooter"><div class="wrap footerGrid">
+      ${btn("jump", brand, "top", "logo footerLogo")}
+      <nav class="footerGroup quickLinks" aria-labelledby="quickTitle">
+        <h3 id="quickTitle">${t("روابط سريعة", "Quick links")}</h3>
+        <div>${quick.map(([id, text]) => btn("jump", text, id, "link")).join("")}</div>
+      </nav>
+      <nav class="footerGroup legalLinks" aria-labelledby="legalTitle">
+        <h3 id="legalTitle">${t("قانوني", "Legal")}</h3>
+        <div>${Object.entries(policyTitles()).map(([id, text]) => btn("policy", text, id, "link")).join("")}</div>
+      </nav>
+      <div class="footerTools">
+        <button type="button" class="langSwitch" dir="ltr" data-action="language"
+          aria-label="${t("Switch to English", "التبديل إلى العربية")}">
+          <span lang="en">EN</span><span lang="ar">عربي</span>
+        </button>
+        <button type="button" class="backTop" data-action="jump" data-id="top"
+          aria-label="${t("العودة للأعلى", "Back to top")}">${icon("arrow")}</button>
+      </div>
+      <div class="footerBase">
+        <div class="footerContact"><h3>${t("تواصل معنا", "Contact us")}</h3>${emailLink()}</div>
+        <small dir="ltr">© ${new Date().getFullYear()} Brainixy</small>
+      </div>
+    </div></footer>`;
+  }
+  function showPolicy(id) {
+    const titles = policyTitles();
+    if (!Object.hasOwn(titles, id)) return;
+    const paragraphs = {
+      terms: [
+        t("استخدم Brainixy لتسويق الدومينات التي تملكها أو لديك تفويض بتسويقها. ترشيح شركة لا يعني أنها مهتمة بالشراء أو أنها وافقت على المراسلة.",
+          "Use Brainixy to market domains you own or are authorized to represent. A suggestion does not establish a company's interest in buying or permission to contact it."),
+        t("راجع بيانات المستلم ونص العرض، والتزم بقوانين المراسلات واحترم طلبات عدم التواصل. في الحساب المرتبط بـ Gmail، تحتاج كل رسالة وكل متابعة إلى موافقة منفصلة.",
+          "Check each address and draft, follow applicable communication laws and honor requests to stop contact. A linked Gmail account requires separate approval for each message and follow-up."),
+        t("تسويق أول دومين مجاني. للاطلاع على الأسعار وحدود البحث، راجع قسم الخطط.",
+          "Marketing your first domain is free. See Pricing for plan details and search limits."),
+      ],
+      privacy: [
+        t("نستخدم Supabase لتسجيل الدخول وحفظ بيانات حسابك ودوميناتك والعملاء والعروض والمتابعات. تُرسل رسائل تأكيد الحساب عبر Resend. يتذكّر المتصفح اللغة والمظهر على جهازك، وتُحفظ بيانات جلستك في علامة التبويب.",
+          "We use Supabase for sign-in and storage of account details, domains, leads, drafts and follow-ups. Resend delivers confirmation emails. Your browser saves language and theme preferences and keeps session data in the current tab."),
+        t("عند موافقتك على البحث، يراجع الوكيل مصادر عامة ومواقع الشركات ويفحص نطاقات البريد عبر خدمات DNS. عند اختيار Gemini، يتلقى القطاع واللغة والنتائج العامة لترتيبها. قد تستخدم Google هذه البيانات لتحسين خدماتها.",
+          "With your consent, the agent searches public sources and company sites and checks email domains through DNS services. If you choose Gemini, it receives the sector, language and public results for ranking. Google may use this data to improve its services."),
+        t("يعالج مساعد الإرسال العروض المعتمدة ويرسلها عبر Gmail للحساب المرتبط. للاستفسار عن بياناتك أو طلب تصحيحها أو حذفها، تواصل معنا عبر البريد أدناه.",
+          "The delivery assistant processes approved messages and sends them through the linked Gmail account. To ask about your data or request a correction or deletion, contact us below."),
+      ],
+      refunds: [
+        t("الدفع الإلكتروني غير متاح حاليًا في Brainixy. لا تُحصّل المنصة رسوم اشتراك في الوقت الحالي.",
+          "Checkout is currently unavailable. Brainixy is not collecting subscription payments at this time."),
+        t("إذا ظهر في كشف حسابك خصم باسم Brainixy، تواصل معنا واذكر تاريخ العملية ومبلغها. لا ترسل كلمة المرور أو رقم البطاقة أو رمز التحقق.",
+          "If a charge appears under the Brainixy name, email us with the transaction date and amount. Never include your password, card number or verification code."),
+      ],
+    };
+    const dialog = document.createElement("dialog");
+    dialog.className = "policyDialog";
+    dialog.setAttribute("aria-labelledby", "policyTitle");
+    dialog.innerHTML = `<div class="row"><h2 id="policyTitle">${titles[id]}</h2>
+      ${btn("closePolicy", t("إغلاق", "Close") + " ×", "", "link")}</div>
+      ${paragraphs[id].map((text) => `<p>${esc(text)}</p>`).join("")}
+      ${emailLink()}`;
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
+  }
   function landing() {
     const features = [
       [
@@ -432,7 +509,7 @@ if (typeof document !== "undefined") {
        ${tour === 2 ? btn("mode", t("ابدأ مجانًا", "Start for free"), "signup", "primary") : btn("tour", t("التالي", "Next") + icon("arrow"), tour + 1, "primary")}</div></div></div>
        ${pricing()}
        <div class="wrap faq" id="faq"><h2>${t("الأسئلة الشائعة", "Frequently asked questions")}</h2>${faqs.map(([q, a]) => `<details><summary>${q}${icon("add")}</summary><p>${a}</p></details>`).join("")}</div></main>
-       <footer class="wrap row">${brand}${btn("jump", t("العودة للأعلى", "Back to top"), "top", "link")}</footer></div>`;
+       ${publicFooter()}</div>`;
   }
 
   const btn = (action, txt, id = "", cls = "", ico = "") =>
@@ -534,7 +611,7 @@ if (typeof document !== "undefined") {
       <div role="status"><h1>${confirmationState === "pending" || confirmationState === "requested" ? t("راجع بريدك الإلكتروني", "Check your email") : label("confirm")}</h1><p>${instructions[confirmationState]}</p></div>
       <form id="confirmEmail" class="stack">${authEmailField()}${authAlert}${submit(t("إعادة إرسال رابط التأكيد", "Resend confirmation link"))}</form>
       <div class="row">${btn("mode", label("login"), "login", "link")}${btn("mode", label("signup"), "signup", "link")}</div>
-      </section>${globe()}</main></div>`;
+      </section>${globe()}</main>${publicFooter()}</div>`;
   }
   function login() {
     if (mode === "confirm") return confirmation();
@@ -543,7 +620,7 @@ if (typeof document !== "undefined") {
     <section class="login stack">${btn("landing", t("الرئيسية", "Home"), "", "link", "back")}
     <div><h1>${signup ? t("أنشئ حسابك", "Create your account") : t("مرحبًا بعودتك", "Welcome back")}</h1><p>${signup ? t("أكّد بريدك الإلكتروني للبدء.", "Confirm your email address to get started.") : t("سجّل الدخول لإدارة محفظة الدومينات.", "Sign in to manage your domain portfolio.")}</p></div>
  <div class="tabs">${["login", "signup"].map((k) => btn("mode", label(k), k, mode === k ? "on" : "")).join("")}</div>
- <form id="auth" class="stack">${authEmailField()}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${authAlert}${submit(label(mode))}${signup ? "" : btn("mode", t("ما وصلك رابط التأكيد؟", "Missing your confirmation email?"), "confirm", "link")}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></section>${globe()}</main></div>`;
+ <form id="auth" class="stack">${authEmailField()}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${authAlert}${submit(label(mode))}${signup ? "" : btn("mode", t("ما وصلك رابط التأكيد؟", "Missing your confirmation email?"), "confirm", "link")}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></section>${globe()}</main>${publicFooter()}</div>`;
   }
 
   function active() {
@@ -1343,6 +1420,8 @@ if (typeof document !== "undefined") {
   }
   async function action(b) {
     const { action: k, id } = b.dataset;
+    if (k === "policy") return showPolicy(id);
+    if (k === "closePolicy") return b.closest("dialog").close();
     if (k === "plans") return showPlans();
     if (k === "closePlans") return b.closest("dialog").close();
     if (k === "refreshPlan") return refresh();
@@ -1403,6 +1482,7 @@ if (typeof document !== "undefined") {
       return askAgent({ prompt: id });
     }
     if (k === "language") {
+      const fromFooter = !!b.closest("footer");
       // Both languages use the same form order and option values.
       const fields = "input:not([type=password]), textarea, select";
       const previous = Array.from(root.querySelectorAll(fields));
@@ -1423,6 +1503,11 @@ if (typeof document !== "undefined") {
       root
         .querySelectorAll("details")
         .forEach((el, i) => (el.open = !!expanded[i]));
+      if (fromFooter) {
+        const toggle = root.querySelector(".langSwitch");
+        toggle.focus({ preventScroll: true });
+        root.querySelector("footer").scrollIntoView({ block: "end" });
+      }
     }
     if (k === "go") go(id);
     if (k === "mode") {
