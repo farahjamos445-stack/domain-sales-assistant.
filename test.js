@@ -194,3 +194,12 @@ assert.equal(cooldownSeconds(1001, 1000), 1);
 assert.equal(cooldownSeconds(1000, 1000), 0);
 assert.equal(cooldownSeconds(0, 1000), 0);
 assert.equal(cooldownSeconds(NaN, 1000), 0);
+const { hasPaidAccess } = require("./app");
+const expires = "2026-03-31T12:00:00.000Z";
+for (const plan of ["monthly","quarterly"]) {
+  assert.equal(hasPaidAccess({ plan, ends_at: expires }, Date.parse(expires)-1), true);
+  assert.equal(hasPaidAccess({ plan, ends_at: expires }, Date.parse(expires)), false);
+  assert.equal(hasPaidAccess({ plan, ends_at: null }), false);
+}
+assert.equal(hasPaidAccess(null),false);
+assert.equal(hasPaidAccess({plan:"free", ends_at:expires},0),false);

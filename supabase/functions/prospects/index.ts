@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
     if (!user.ok || !(await user.json()).email_confirmed_at)
       return reply({}, 401);
     if (Number(req.headers.get("content-length")) > 1400) return reply({}, 413);
-    const { term, lang, consent, ai, contacts, verifyLead } = await req.json().catch(() => ({}));
+    const { term, lang, consent, ai, contacts, verifyLead, domainId } = await req.json().catch(() => ({}));
     if (verifyLead !== undefined) {
       if (typeof verifyLead !== "string" ||
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(verifyLead))
@@ -62,12 +62,19 @@ Deno.serve(async (req) => {
       !["en", "ar"].includes(lang)
     )
       return reply({}, 400);
-    const quota = await fetch(base + "/rest/v1/rpc/reserve_research", {
+    // Bind research to a portfolio row without sending its name to providers.
+    if (typeof domainId !== "string" ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(domainId))
+      return reply({}, 403);
+    const quota = await fetch(base + "/rest/v1/rpc/reserve_domain_research", {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
-      body: "{}",
+      body: JSON.stringify({ target: domainId }),
     });
-    if (!quota.ok) return reply({}, 503);
+    if (!quota.ok) {
+      const fault = await quota.json().catch(() => ({}));
+      return reply({}, fault?.code === "BX403" ? 403 : 503);
+    }
     if ((await quota.json()) !== true) return reply({}, 429);
     const key =
       ai === true && Deno.env.get("GEMINI_FREE_ONLY") === "true"

@@ -134,6 +134,11 @@ function detectSector(text, sectors) {
   return "";
 }
 
+function hasPaidAccess(access, now = Date.now()) {
+  return ["monthly", "quarterly"].includes(access?.plan) &&
+    Date.parse(access.ends_at) > now;
+}
+
 function cooldownSeconds(until, now = Date.now()) {
   return Number.isFinite(until)
     ? Math.min(60, Math.max(0, Math.ceil((until - now) / 1000)))
@@ -141,6 +146,7 @@ function cooldownSeconds(until, now = Date.now()) {
 }
 if (typeof module !== "undefined")
   module.exports = {
+    hasPaidAccess,
     cooldownSeconds,
     activitySeries,
     detectSector,
@@ -180,6 +186,7 @@ if (typeof document !== "undefined") {
     negotiations: [],
   });
   let data = blank(),
+    access = null,
     delivery = {};
   const writingLanguage = () => draftLanguage(lang, delivery);
   const t = (ar, en) => (lang === "ar" ? ar : en);
@@ -256,11 +263,59 @@ if (typeof document !== "undefined") {
       ["top", t("الرئيسية", "Home")],
       ["features", t("المزايا", "Features")],
       ["how", t("كيف يعمل؟", "How it works")],
+      ["pricing", t("الخطط", "Pricing")],
       ["faq", t("الأسئلة الشائعة", "FAQ")],
     ]
       .map(([id, txt]) => btn("jump", txt, id, "link"))
       .join("")}</nav>
     <div class="flex controls">${themeButton()}${language()}${btn("mode", label("login"), "login", "signIn")}</div></div></header>`;
+  }
+  const paid = () => hasPaidAccess(access);
+  const allowed = (name) => paid() || (!!name && access?.free_domain === name);
+  function planSummary() {
+    if (!access)
+      return `<div class="row planSummary">${t("تعذّر تحميل الخطة.", "Could not load your plan.")}${btn("refreshPlan", t("إعادة المحاولة", "Retry"), "", "link")}</div>`;
+    const description = paid()
+      ? t("تسويق غير محدود للدومينات حتى ", "Unlimited domain marketing until ") +
+        esc(new Date(access.ends_at).toLocaleDateString(t("ar", "en"), { dateStyle: "medium" }))
+      : access.free_domain
+        ? t("دومينك المجاني ", "Your free domain ") + `<bdi dir="ltr">${esc(access.free_domain)}</bdi>`
+        : t("تسويق أول دومين تضيفه مجاني.", "Marketing is free for the first domain you add.");
+    return `<div class="row planSummary"><div>${description}</div>${btn("plans", t("عرض الخطط", "View plans"), "", "link", "arrow")}</div>`;
+  }
+  function pricing() {
+    const plans = [
+      ["free", t("مجانية", "Free"), 0, t("بدون اشتراك", "No subscription"),
+        t("تسويق أول دومين تضيفه", "Market your first domain")],
+      ["monthly", t("شهرية", "Monthly"), 45, t("لشهر واحد", "For one month"),
+        t("تسويق عدد غير محدود من الدومينات", "Market unlimited domains")],
+      ["quarterly", t("ثلاثة أشهر", "Three months"), 100, t("للأشهر الثلاثة معًا", "For all three months"),
+        t("تسويق عدد غير محدود من الدومينات", "Market unlimited domains")],
+    ];
+    const current = access && (paid() ? access.plan : "free");
+    return `<div id="pricing" class="pricing${user ? "" : " wrap"}">
+      <h2 id="plansTitle">${t("خطط تسويق الدومينات", "Domain marketing plans")}</h2>
+      <div class="priceCards">${plans.map(([key,title,price,period,benefit]) =>
+        `<article class="priceCard ${key}">
+          <div class="row"><h3>${title}</h3>${key === "quarterly" ? `<span class="saving">${t("وفّر 35 دولارًا", "Save $35")}</span>` : ""}</div>
+          <div><strong dir="ltr">$${price}</strong> <small>${period}</small></div>
+          <p>${benefit}</p>
+          ${key === current ? `<b class="currentPlan">${t("خطتك الحالية", "Current plan")}</b>`
+            : key !== "free" ? `<small>${t("الدفع غير متاح حاليًا", "Checkout not yet available")}</small>`
+            : !user ? btn("mode", t("ابدأ مجانًا", "Start for free"), "signup", "primary") : ""}
+        </article>`).join("")}</div>
+      <p>${t("الأسعار بالدولار الأمريكي. يمكنك حفظ أي عدد من الدومينات. يبقى التسويق المجاني مرتبطًا بأول دومين حتى بعد أرشفته.", "Prices in USD. Save as many domains as you like. Free marketing stays with the first domain even if you archive it.")}</p>
+      <p>${t("لكل حساب ١٢ بحثًا يوميًا في جميع الخطط. الإرسال التلقائي يتطلب حساب Gmail مرتبطًا وموافقة منفصلة لكل رسالة.", "All plans allow 12 searches per account per day. Automatic sending requires a linked Gmail account and approval of each message.")}</p>
+    </div>`;
+  }
+  function showPlans() {
+    const dialog = document.createElement("dialog");
+    dialog.className = "planDialog";
+    dialog.setAttribute("aria-labelledby", "plansTitle");
+    dialog.innerHTML = `<form method="dialog"><button class="link" type="button" data-action="closePlans">${t("إغلاق", "Close")} ×</button></form>${pricing()}`;
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
   }
   function landing() {
     const features = [
@@ -366,6 +421,7 @@ if (typeof document !== "undefined") {
        <h1>${t("سوّق دوميناتك", "Market domains")}<br><em>${t("بالذكاء الاصطناعي", "with AI")}</em></h1>
        <p>${t("اكتشف المشترين المحتملين، وجهّز عروضًا مخصّصة، وتابع مفاوضاتك من مكان واحد.", "Discover potential buyers, craft personalized offers and track every negotiation in one place.")}</p>
        <div class="flex heroActions">${btn("mode", t("ابدأ مجانًا", "Start for free") + icon("arrow"), "signup", "primary")}${btn("jump", t("كيف يعمل؟", "How it works"), "how", "outline", "play")}</div>
+       ${btn("jump", t("تسويق أول دومين مجاني · عرض الخطط", "Market your first domain free · View plans"), "pricing", "link pricingJump")}
        </div>${globe()}</div></div>
        <div class="wrap features" id="features">${features.map(([ico, title, txt], i) => `<article class="feature tone${i}"><i>${icon(ico)}</i><div><h3>${title}</h3><p>${txt}</p></div></article>`).join("")}</div>
        <div class="wrap how" id="how"><div><h2>${t("كيف يعمل Brainixy؟", "How Brainixy works")}</h2>
@@ -374,6 +430,7 @@ if (typeof document !== "undefined") {
        <div class="row"><bdi>${step[3]}</bdi><span class="badge">${step[4]}</span></div>
        <p>${tour === 0 ? t("إدارة الدومينات ومتابعة حالتها من لوحة واحدة.", "Manage your domains and availability in one dashboard.") : tour === 1 ? t("قد يناسب الاسم صفحة لحلول الطاقة الشمسية المنزلية.", "The name could fit a landing page for residential solar.") : t("مرحبًا فريق Helio Studio، هل يناسبكم مناقشة نقل ملكية الدومين؟", "Hello Helio Studio, would you be open to discussing a domain transfer?")}</p>
        ${tour === 2 ? btn("mode", t("ابدأ مجانًا", "Start for free"), "signup", "primary") : btn("tour", t("التالي", "Next") + icon("arrow"), tour + 1, "primary")}</div></div></div>
+       ${pricing()}
        <div class="wrap faq" id="faq"><h2>${t("الأسئلة الشائعة", "Frequently asked questions")}</h2>${faqs.map(([q, a]) => `<details><summary>${q}${icon("add")}</summary><p>${a}</p></details>`).join("")}</div></main>
        <footer class="wrap row">${brand}${btn("jump", t("العودة للأعلى", "Back to top"), "top", "link")}</footer></div>`;
   }
@@ -491,7 +548,7 @@ if (typeof document !== "undefined") {
 
   function active() {
     return data.domains.filter((d) =>
-      ["available", "reserved"].includes(d.status),
+      allowed(d.name) && ["available", "reserved"].includes(d.status),
     );
   }
   function eligible(l) {
@@ -577,6 +634,7 @@ if (typeof document !== "undefined") {
   function home() {
     const first = !active().length;
     return `<div class="hero row"><div><h1>${first ? t("ابدأ بمحفظة الدومينات", "Build your portfolio") : t("من هو المشتري المناسب؟", "Who could buy your domain?")}</h1><p>${first ? t("أضف دومينًا ليبدأ الوكيل بمساعدتك في البحث عن مشترين.", "Add a domain to start researching prospective buyers.") : t("اختر دومينًا ودع الوكيل يقترح شركات مناسبة من المصادر العامة.", "Pick a domain to find relevant companies from public sources.")}</p>${btn("go", first ? t("إضافة دومين", "Add domain") : t("تحدّث مع الوكيل", "Chat with the agent"), first ? "domains" : "research", "primary", first ? "add" : "research")}</div><img src="globe.webp" alt=""></div>
+    ${planSummary()}
     <div class="stats">${["domains", "leads", "offers", "due"].map((k, i) => `<button class="tone${i}" data-action="go" data-id="${k}"><i>${icon(k)}</i><span>${k === "due" ? t("متابعات مستحقة", "Due now") : label(k)}<strong>${k === "due" ? scheduled().filter((l) => l.follow_up <= today()).length : data[k].length}</strong></span></button>`).join("")}</div>
     <div class="columns charts">${chart()}${pipeline()}</div>
     <div class="columns"><section><div class="row"><h3>${t("أحدث الدومينات", "Latest domains")}</h3>${btn("go", t("عرض الكل", "View all"), "domains", "link")}</div>${
@@ -596,7 +654,9 @@ if (typeof document !== "undefined") {
       selected,
     );
   const needDomain = () =>
-    `<section>${empty("domains", t("أضف دومينًا متاحًا أولًا", "Add an available domain first"))}${btn("go", label("domains"), "domains")}</section>`;
+    data.domains.length && !active().length
+      ? `<section class="stack">${planSummary()}<p>${t("اختر دومينًا متاحًا ضمن خطتك من المحفظة.", "Choose an available domain covered by your plan.")}</p>${btn("go", label("domains"), "domains")}</section>`
+      : `<section>${empty("domains", t("أضف دومينًا متاحًا أولًا", "Add an available domain first"))}${btn("go", label("domains"), "domains")}</section>`;
   function domainCard(d, i) {
     const leads = data.leads.filter((l) => l.domain_name === d.name).length;
     const offers = data.offers.filter((o) => o.domain_name === d.name).length;
@@ -605,7 +665,7 @@ if (typeof document !== "undefined") {
       <h3 dir="ltr">${esc(d.name)}</h3>
       <div class="row">${["leads", "offers"].map((k, n) => btn("related", label(k) + " <strong>" + (n ? offers : leads) + "</strong>", k + "|" + d.name, "link")).join("")}</div>
       ${link(d.purchase_url, t("رابط الشراء", "Purchase URL"))}
-      ${["available", "reserved"].includes(d.status) ? btn("market", t("سوّق الدومين", "Market domain"), d.name, "outline", "research") : ""}
+      ${["available", "reserved"].includes(d.status) ? !allowed(d.name) ? btn("plans", t("تسويق هذا الدومين يتطلب اشتراكًا", "Subscription needed to market this domain"), "", "outline") : btn("market", t("سوّق الدومين", "Market domain"), d.name, "outline", "research") : ""}
       <details><summary>${t("تعديل", "Edit")}</summary><form class="stack" data-domain="${d.id}">${status(["available", "reserved", "sold", "archived"], d.status)}${purchase(d)}${submit()}</form></details>
     </section>`;
   }
@@ -618,7 +678,7 @@ if (typeof document !== "undefined") {
       'maxlength="500"',
     );
   function domains() {
-    return `<section class="stack"><h3>${t("إضافة دومين", "Add domain")}</h3><form id="domain" class="inlineFields">${input("name", t("اسم الدومين", "Domain name"), "", "text", 'required maxlength="253" placeholder="example.com"')}${purchase()}${submit(t("إضافة", "Add"))}</form></section>
+    return `${planSummary()}<section class="stack"><h3>${t("إضافة دومين", "Add domain")}</h3>${!paid() ? `<small>${access?.free_domain ? t("يمكنك حفظ دومينات أخرى. تسويقها يحتاج اشتراكًا، والدفع غير متاح حاليًا.", "You can save more domains. Marketing them needs a subscription. Checkout is not yet available.") : t("تأكّد من الاسم، فالتسويق المجاني يبقى مع أول دومين حتى بعد أرشفته.", "Check the spelling. Free marketing stays with your first domain even after archival.")}</small>` : ""}<form id="domain" class="inlineFields">${input("name", t("اسم الدومين", "Domain name"), "", "text", 'required maxlength="253" placeholder="example.com"')}${purchase()}${submit(t("إضافة", "Add"))}</form></section>
     ${data.domains.length ? filtered('<div class="portfolio">' + data.domains.map(domainCard).join("") + "</div>") : empty("domains", t("ستجد دوميناتك هنا بعد إضافتها", "Add a domain to see it here"))}`;
   }
   let selectedDomain = "",
@@ -720,6 +780,7 @@ if (typeof document !== "undefined") {
           "Add the domain to your active portfolio first.",
         ),
       );
+    if (!allowed(selectedDomain)) return showPlans();
     const name = selectedDomain,
       domainLeads = data.leads.filter((l) => l.domain_name === name);
     const sector = detectSector(name, sectors);
@@ -848,8 +909,13 @@ if (typeof document !== "undefined") {
     try {
       thread.lastElementChild.scrollIntoView({ block: "nearest" });
       const { data: answer, error } = await db.functions.invoke("prospects", {
-        body: { term, lang: writingLanguage(), consent: true, ai: useAI, contacts: true },
+        body: { term, lang: writingLanguage(), consent: true, ai: useAI, contacts: true,
+          domainId: data.domains.find((d) => d.name === name)?.id },
       });
+      if (error?.context?.status === 403) {
+        await refresh();
+        return showPlans();
+      }
       if (error)
         return respond(
           error.context?.status === 429
@@ -1111,8 +1177,12 @@ if (typeof document !== "undefined") {
         }
       }),
     );
-    const mailbox = await db.rpc("outreach", { op: "list" });
+    const [mailbox, plan] = await Promise.all([
+      db.rpc("outreach", { op: "list" }),
+      db.rpc("marketing_access"),
+    ]);
     if (uid === user?.id) {
+      access = plan.error ? null : plan.data;
       delivery = mailbox.error ? { unavailable: true } : mailbox.data || {};
       data = next;
       render();
@@ -1263,6 +1333,7 @@ if (typeof document !== "undefined") {
     offerTab = "all";
     user = null;
     data = blank();
+    access = null;
     delivery = {};
     results = null;
     focusId = "";
@@ -1272,6 +1343,9 @@ if (typeof document !== "undefined") {
   }
   async function action(b) {
     const { action: k, id } = b.dataset;
+    if (k === "plans") return showPlans();
+    if (k === "closePlans") return b.closest("dialog").close();
+    if (k === "refreshPlan") return refresh();
     if (k === "theme") {
       const html = document.documentElement;
       html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
@@ -1451,7 +1525,7 @@ if (typeof document !== "undefined") {
       focusId = id;
       await refresh();
       if (error) {
-        if (["BX001", "BX002", "23505", "42501"].includes(error.code))
+        if (["BX001", "BX002", "BX403", "23505", "42501"].includes(error.code))
           throw error;
         fail(
           t(
@@ -1526,6 +1600,7 @@ if (typeof document !== "undefined") {
           "جرّب تسجيل الدخول إذا كان لديك حساب.",
           "If you have an account, try signing in.",
         ),
+        BX403: t("هذه الخطة لا تشمل تسويق الدومين. راجع الخطط في المحفظة.", "This domain is outside your plan. Check plans in your portfolio."),
         BX001: t(
           "تغيّرت حالة الإرسال. راجع الحالة قبل أي تواصل.",
           "Delivery status changed. Check before contacting this recipient.",

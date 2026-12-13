@@ -1753,3 +1753,126 @@ html[dir="rtl"] .composer svg {
   color: var(--mint);
   margin-inline-end: 8px;
 }
+
+.pricingJump {
+  color: var(--accent);
+  font-size: 14px;
+  margin-block-start: 12px;
+}
+.pricing {
+  text-align: center;
+  scroll-margin-top: 32px;
+}
+.public .pricing {
+  padding-block: 60px 40px;
+  border-top: 1px solid var(--line);
+}
+.pricing h2 {
+  font-size: clamp(24px, 3vw, 38px);
+  margin: 0 0 26px;
+}
+.priceCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-block-end: 24px;
+}
+.priceCard {
+  display: grid;
+  text-align: start;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 16px;
+  padding: clamp(20px, 2.3vw, 32px);
+  border-radius: 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.priceCard h3,
+.priceCard p {
+  margin: 0;
+}
+.priceCard .row {
+  min-height: 38px;
+  gap: 6px;
+}
+.priceCard strong {
+  display: block;
+  text-align: start;
+  width: fit-content;
+  font: 800 42px/1.25 Manrope, sans-serif;
+  letter-spacing: -1.6px;
+}
+.priceCard .primary {
+  width: fit-content;
+}
+.priceCard > small,
+.currentPlan {
+  align-self: center;
+}
+.priceCard.quarterly {
+  background: linear-gradient(145deg, var(--glow), transparent 85%), var(--card);
+  border-color: var(--accent);
+}
+.saving {
+  color: var(--mint);
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--mint) 10%, transparent);
+}
+.currentPlan {
+  color: var(--mint);
+}
+.pricing > p {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 5px auto;
+  max-width: 840px;
+}
+.planSummary {
+  overflow-wrap: anywhere;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+  padding: 12px 18px;
+  background: var(--soft);
+  border-radius: 14px;
+}
+.planSummary button {
+  color: var(--accent);
+}
+.planDialog {
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--bg);
+  width: min(94vw, 1060px);
+  max-height: 90dvh;
+  padding: clamp(16px, 3vw, 32px);
+  overflow: auto;
+}
+.planDialog::backdrop {
+  background: #06091dc9;
+}
+.planDialog form {
+  text-align: end;
+}
+@media (max-width: 920px) {
+  .priceCards {
+    grid-template-columns: 1fr;
+    max-width: 490px;
+    margin-inline: auto;
+  }
+  .priceCard {
+    gap: 8px;
+  }
+  .priceCard strong {
+    display: inline-block;
+    font-size: 34px;
+    margin-inline: 4px;
+  }
+  .priceCard p {
+    font-size: 15px;
+  }
+}

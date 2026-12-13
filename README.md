@@ -6,7 +6,7 @@ Arabic and English domain sales workspace at https://brainixy.com. The existing 
 
 Visitors can explore the bilingual product tour before signing in. The language and color scheme persist on the device. The dashboard counts new records by their creation dates in the browser's local time over 7 or 30 days. The outreach center groups drafts, follow-ups and negotiations.
 
-The agent recognizes Arabic and English commands locally for sector suggestions, searches, portfolio summaries and draft preparation. It uses a fixed list of sectors. Switching domains or reloading clears the conversation. The search function receives only the selected sector, language and consent flags. Gemini ranks public results when requested. Saved leads can include this relevance text in their drafts.
+The agent recognizes Arabic and English commands locally for sector suggestions, searches, portfolio summaries and draft preparation. It uses a fixed list of sectors. Switching domains or reloading clears the conversation. Search requests include the selected portfolio row ID for authorization inside Supabase, plus sector, language and consent flags. The ID and name stay out of external research requests. Gemini ranks public results when requested. Saved leads can include this relevance text in their drafts.
 
 The self-hosted Alexandria and Manrope fonts include their Open Font Licenses in fonts/. The globe illustration uses public domain Natural Earth geography via world-atlas.
 
@@ -21,6 +21,12 @@ The client offers confirmation resends for existing pending signups. Its 60-seco
 Session data lives in sessionStorage. The only client credential is the Supabase publishable key. Keep privileged credentials out of this entire repository because Render publishes its root. Existing demo records in browser storage are never uploaded. Exports contain private data.
 
 The migrations extend the four original owner-scoped tables. They require the existing owner_access policies and were applied in filename order. Do not replay on a populated project. Run supabase/test.sql as a single transaction in an isolated SQL session to check cross-account isolation, duplicates and quotas. It rolls back all fixtures. The private quota table intentionally denies direct access.
+
+## Domain marketing plans
+
+The first portfolio domain keeps the free marketing slot for that account, even after archival. Additional entries can be saved. The monthly plan covers unlimited domains for USD 45 and the three-month plan for USD 100. Both retain the daily research quota and existing sender restrictions. Plan expiry preserves the portfolio, history and free domain. The database guards lead creation, drafts, research reservations, approvals and queue claims. Run supabase/plan_test.sql as a single rollback-only test.
+
+Checkout is disabled. No payment provider or billing credentials are configured by this feature. A future trusted payment integration must bind checkout to the authenticated account, verify the provider's signed webhook, product, currency and settled amount, and reconcile renewals, refunds, chargebacks and cancellations. Only record confirmed USD periods in brainixy_private.marketing_periods, using a stable provider payment reference to prevent duplicate credits. Use UTC calendar months. Browser redirects and user metadata never grant access.
 
 ## Research and outreach
 
