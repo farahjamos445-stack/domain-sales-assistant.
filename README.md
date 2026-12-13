@@ -14,6 +14,10 @@ The self-hosted Alexandria and Manrope fonts include their Open Font Licenses in
 
 Email and password sign-in uses Supabase Auth. Set the Auth site URL to https://brainixy.com and allow both production origins as confirmation redirects. Public registration requires a working confirmation email provider. Default Supabase email delivery is restricted to team addresses. See [SMTP limits](https://supabase.com/docs/guides/auth/auth-smtp).
 
+For public signup, leave email confirmation on. Verify the sending domain in Resend with its DKIM and SPF records, including the MX on its send subdomain. Preserve website and inbound mail records. Use Supabase Auth SMTP Settings with the verified sender, smtp.resend.com on port 465, username resend and a sending-only API key restricted to the domain. Keep credentials exclusively in the provider settings. Disable link tracking for authentication mail. Confirm delivery and sign-in with an authorized address outside the project team before announcing availability.
+
+The client offers confirmation resends for existing pending signups. Its 60-second cooldown limits repeat clicks in one tab. Supabase and the email provider enforce separate service limits.
+
 Session data lives in sessionStorage. The only client credential is the Supabase publishable key. Keep privileged credentials out of this entire repository because Render publishes its root. Existing demo records in browser storage are never uploaded. Exports contain private data.
 
 The migrations extend the four original owner-scoped tables. They require the existing owner_access policies and were applied in filename order. Do not replay on a populated project. Run supabase/test.sql as a single transaction in an isolated SQL session to check cross-account isolation, duplicates and quotas. It rolls back all fixtures. The private quota table intentionally denies direct access.

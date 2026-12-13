@@ -171,3 +171,9 @@ assert.deepEqual(series, [
   { date: "2026-01-02", count: 2 },
 ]);
 assert.equal(activitySeries([], 30, now).length, 30);
+const { cooldownSeconds } = require("./app");
+assert.equal(cooldownSeconds(61000, 1000), 60);
+assert.equal(cooldownSeconds(1001, 1000), 1);
+assert.equal(cooldownSeconds(1000, 1000), 0);
+assert.equal(cooldownSeconds(0, 1000), 0);
+assert.equal(cooldownSeconds(NaN, 1000), 0);

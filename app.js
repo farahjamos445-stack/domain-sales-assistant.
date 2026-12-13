@@ -124,8 +124,14 @@ function detectSector(text, sectors) {
   return matches.find(([word]) => normalized.includes(word))?.[1] || "";
 }
 
+function cooldownSeconds(until, now = Date.now()) {
+  return Number.isFinite(until)
+    ? Math.min(60, Math.max(0, Math.ceil((until - now) / 1000)))
+    : 0;
+}
 if (typeof module !== "undefined")
   module.exports = {
+    cooldownSeconds,
     activitySeries,
     detectSector,
     rankLocal,
@@ -136,6 +142,10 @@ if (typeof module !== "undefined")
     esc,
   };
 if (typeof document !== "undefined") {
+  const expiredLink = [location.hash.slice(1), location.search].some(
+    (part) => new URLSearchParams(part).get("error_code") === "otp_expired",
+  );
+  if (expiredLink) history.replaceState(null, "", location.pathname);
   const db = supabase.createClient(
     "https://bunjegrhsvctkjdqvooq.supabase.co",
     "sb_publishable_mk_7igA4TztpAY7OWsrghg_Of1rly0n",
@@ -146,7 +156,7 @@ if (typeof document !== "undefined") {
   let lang = localStorage.getItem("brainixy-lang") === "en" ? "en" : "ar",
     user = null,
     page = "home",
-    mode = "landing",
+    mode = expiredLink ? "confirm" : "landing",
     busy = false,
     timer,
     results = null,
@@ -186,6 +196,7 @@ if (typeof document !== "undefined") {
     open: ["مفتوح", "Open"],
     login: ["تسجيل الدخول", "Sign in"],
     signup: ["إنشاء حساب", "Create account"],
+    confirm: ["تأكيد البريد الإلكتروني", "Confirm email"],
   };
   const label = (k) => (words[k] ? t(...words[k]) : esc(k));
   const paths = {
@@ -391,13 +402,79 @@ if (typeof document !== "undefined") {
   function fail(txt) {
     throw { ui: txt };
   }
+  let authEmail = "",
+    confirmationState = expiredLink ? "expired" : "ready",
+    cooldownTimer;
+  const cooldownKey = "brainixy-confirm-after";
+  function startCooldown() {
+    sessionStorage.setItem(cooldownKey, String(Date.now() + 60000));
+  }
+  function updateCooldown() {
+    clearTimeout(cooldownTimer);
+    const button = root.querySelector(
+      mode === "signup"
+        ? "#auth button.primary"
+        : "#confirmEmail button.primary",
+    );
+    if (!button) return;
+    const seconds = cooldownSeconds(
+      Number(sessionStorage.getItem(cooldownKey)),
+    );
+    button.disabled = busy || seconds > 0;
+    if (mode === "signup")
+      button.textContent = seconds
+        ? t("إعادة المحاولة بعد " + seconds + " ث", "Retry in " + seconds + "s")
+        : label("signup");
+    else
+      button.textContent = seconds
+        ? t("إعادة الإرسال بعد " + seconds + " ث", "Resend in " + seconds + "s")
+        : t("إعادة إرسال رابط التأكيد", "Resend confirmation link");
+    if (seconds) cooldownTimer = setTimeout(updateCooldown, 1000);
+  }
+  const authEmailField = () =>
+    input(
+      "email",
+      t("البريد الإلكتروني", "Email address"),
+      authEmail,
+      "email",
+      'required maxlength="254" autocomplete="email" placeholder="name@company.com"',
+    );
+  const authAlert = '<div class="authNotice" role="alert" hidden></div>';
+  function confirmation() {
+    const instructions = {
+      expired: t(
+        "انتهت صلاحية الرابط أو استُخدم من قبل. جرّب تسجيل الدخول أو اطلب رابطًا جديدًا.",
+        "This link expired or was already used. Sign in or request a fresh link.",
+      ),
+      ready: t(
+        "اكتب البريد الذي سجّلت به لطلب رابط تأكيد جديد.",
+        "Enter your signup email to request a fresh confirmation link.",
+      ),
+      pending: t(
+        "افتح رابط التأكيد في بريدك لإكمال التسجيل. تفقّد مجلد الرسائل غير المرغوب فيها أيضًا.",
+        "Open the confirmation link in your email to finish signing up. Check your spam folder too.",
+      ),
+      requested: t(
+        "إذا كان الحساب بانتظار التأكيد، راجع بريدك وافتح أحدث رابط فقط.",
+        "If your account is pending confirmation, check your email and use only the newest link.",
+      ),
+    };
+    return `<div class="public auth">${publicHeader()}<main class="wrap columns">
+      <section class="login stack">${btn("landing", t("الرئيسية", "Home"), "", "link", "back")}
+      <div class="mailIcon">${icon("offers")}</div>
+      <div role="status"><h1>${confirmationState === "pending" || confirmationState === "requested" ? t("راجع بريدك الإلكتروني", "Check your email") : label("confirm")}</h1><p>${instructions[confirmationState]}</p></div>
+      <form id="confirmEmail" class="stack">${authEmailField()}${authAlert}${submit(t("إعادة إرسال رابط التأكيد", "Resend confirmation link"))}</form>
+      <div class="row">${btn("mode", label("login"), "login", "link")}${btn("mode", label("signup"), "signup", "link")}</div>
+      </section>${globe()}</main></div>`;
+  }
   function login() {
+    if (mode === "confirm") return confirmation();
     const signup = mode === "signup";
     return `<div class="public auth">${publicHeader()}<main class="wrap columns">
     <section class="login stack">${btn("landing", t("الرئيسية", "Home"), "", "link", "back")}
     <div><h1>${signup ? t("أنشئ حسابك", "Create your account") : t("مرحبًا بعودتك", "Welcome back")}</h1><p>${signup ? t("أكّد بريدك الإلكتروني للبدء.", "Confirm your email address to get started.") : t("سجّل الدخول لإدارة محفظة الدومينات.", "Sign in to manage your domain portfolio.")}</p></div>
  <div class="tabs">${["login", "signup"].map((k) => btn("mode", label(k), k, mode === k ? "on" : "")).join("")}</div>
- <form id="auth" class="stack">${input("email", t("البريد الإلكتروني", "Email address"), "", "email", 'required autocomplete="email" placeholder="name@company.com"')}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${submit(label(mode))}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></section>${globe()}</main></div>`;
+ <form id="auth" class="stack">${authEmailField()}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${authAlert}${submit(label(mode))}${signup ? "" : btn("mode", t("ما وصلك رابط التأكيد؟", "Missing your confirmation email?"), "confirm", "link")}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></section>${globe()}</main></div>`;
   }
 
   function active() {
@@ -1028,8 +1105,29 @@ if (typeof document !== "undefined") {
     const f = Object.fromEntries(new FormData(form));
     for (const k in f) if (k !== "password") f[k] = f[k].trim();
     const a = form.dataset;
+    if (form.id === "confirmEmail") {
+      if (cooldownSeconds(Number(sessionStorage.getItem(cooldownKey)))) return;
+      authEmail = f.email;
+      await query(
+        db.auth.resend({
+          type: "signup",
+          email: authEmail,
+          options: { emailRedirectTo: location.origin + "/" },
+        }),
+      );
+      startCooldown();
+      confirmationState = "requested";
+      render();
+      return;
+    }
     if (form.id === "auth") {
       const signup = mode === "signup";
+      if (
+        signup &&
+        cooldownSeconds(Number(sessionStorage.getItem(cooldownKey)))
+      )
+        return;
+      authEmail = f.email;
       const auth = await query(
         signup
           ? db.auth.signUp({
@@ -1039,16 +1137,15 @@ if (typeof document !== "undefined") {
           : db.auth.signInWithPassword(f),
       );
       if (!auth.session) {
-        mode = "login";
+        mode = "confirm";
+        confirmationState = "pending";
+        startCooldown();
+        form.reset();
         render();
-        message(
-          t(
-            "راجع بريدك لتأكيد الحساب ثم سجّل الدخول.",
-            "Check your email to confirm your account, then sign in.",
-          ),
-        );
+        window.scrollTo(0, 0);
         return;
       }
+      authEmail = "";
       user = auth.user;
       form.reset();
       return refresh();
@@ -1118,6 +1215,7 @@ if (typeof document !== "undefined") {
       return;
     }
     if (k === "landing" || k === "jump") {
+      authEmail = "";
       if (mode !== "landing") {
         mode = "landing";
         render();
@@ -1189,6 +1287,8 @@ if (typeof document !== "undefined") {
     }
     if (k === "go") go(id);
     if (k === "mode") {
+      authEmail = root.querySelector(".login [name=email]")?.value.trim() || "";
+      confirmationState = "ready";
       mode = id;
       render();
       window.scrollTo(0, 0);
@@ -1324,11 +1424,32 @@ if (typeof document !== "undefined") {
     const researchForm = root.querySelector("#research");
     if (researchForm) researchForm.inert = true;
     toast.hidden = true;
+    const notice = root.querySelector(".authNotice");
+    if (notice) notice.hidden = true;
     root.querySelectorAll("button").forEach((b) => (b.disabled = true));
     try {
       await fn();
     } catch (e) {
+      if (e.code === "email_not_confirmed" && mode === "login") {
+        mode = "confirm";
+        confirmationState = "pending";
+        render();
+        return;
+      }
+      if (e.code === "over_email_send_rate_limit") startCooldown();
       const errors = {
+        weak_password: t(
+          "اختر كلمة مرور أقوى من ٨ أحرف على الأقل.",
+          "Use a stronger password with at least 8 characters.",
+        ),
+        signup_disabled: t(
+          "التسجيل غير متاح حاليًا.",
+          "New registrations are currently unavailable.",
+        ),
+        user_already_exists: t(
+          "جرّب تسجيل الدخول إذا كان لديك حساب.",
+          "If you have an account, try signing in.",
+        ),
         BX001: t(
           "تغيّرت حالة الإرسال. راجع الحالة قبل أي تواصل.",
           "Delivery status changed. Check before contacting this recipient.",
@@ -1362,28 +1483,33 @@ if (typeof document !== "undefined") {
           "Confirm your email first.",
         ),
         over_email_send_rate_limit: t(
-          "تجاوزت حد رسائل التأكيد. حاول لاحقًا.",
-          "Confirmation rate limit reached. Try later.",
+          "بلغت خدمة التأكيد حدّ الإرسال المؤقت. انتظر قبل المحاولة مجددًا، أو سجّل الدخول إذا أكّدت بريدك سابقًا.",
+          "The email service reached its temporary limit. Try again later or sign in if you already confirmed your email.",
         ),
         P0001: t(
           "هذا العميل غير متاح للتواصل أو لديه عرض سابق.",
           "Contact restricted or already recorded.",
         ),
       };
-      message(
+      const detail =
         e.ui ||
-          errors[e.code] ||
-          t(
-            "تعذّر إتمام العملية. تحقق من البيانات والاتصال ثم حاول مجددًا.",
-            "Operation failed. Check your details and connection, then retry.",
-          ),
-        true,
-      );
+        errors[e.code] ||
+        t(
+          "تعذّر إتمام العملية. تحقق من البيانات والاتصال ثم حاول مجددًا.",
+          "Operation failed. Check your details and connection, then retry.",
+        );
+      const alert = root.querySelector(".authNotice");
+      if (alert) {
+        alert.textContent = detail;
+        alert.hidden = false;
+        alert.scrollIntoView({ block: "nearest" });
+      } else message(detail, true);
     } finally {
       busy = false;
       if (researchForm) researchForm.inert = false;
       root.removeAttribute("aria-busy");
       root.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      updateCooldown();
     }
   }
   root.addEventListener("change", (e) => {
