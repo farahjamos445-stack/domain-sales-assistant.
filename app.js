@@ -237,6 +237,10 @@ if (typeof module !== "undefined")
     esc,
   };
 if (typeof document !== "undefined") {
+  const queryParams = new URLSearchParams(location.search);
+  const oauthReturn = queryParams.has("state") && (queryParams.has("code") || queryParams.has("error")) ? queryParams : null;
+  const paymentReturn = queryParams.get("payment");
+  if(oauthReturn || paymentReturn)history.replaceState(null,"",location.pathname);
   const recoveryLink = new URLSearchParams(location.hash.slice(1)).get("type") === "recovery";
   let recoveryRequested = false, recoveryUser = "";
   const expiredLink = [location.hash.slice(1), location.search].some(
@@ -352,6 +356,132 @@ if (typeof document !== "undefined") {
       .join("")}</nav>
     <div class="flex controls">${themeButton()}${language()}${btn("mode", label("login"), "login", "signIn")}</div></div></header>`;
   }
+  let services={},syncBusy=false,lastSync=0;
+  const commerce = async (op,fields={})=>{
+    const {data:result,error}=await db.functions.invoke("commerce",{body:{op,...fields}});
+    if(error){
+      const detail=await error.context?.json?.().catch(()=>null);
+      if(detail?.reason==="dns")fail(t("لم يظهر سجل TXT بعد. تحقّق من القيمة وانتظر انتشارها.","TXT not found. Check the value and allow time for DNS propagation."));
+      if(detail?.reason==="url")fail(t("استخدم رابط شراء HTTPS عامًا وصحيحًا.","Enter a valid public HTTPS listing URL."));
+      fail(t("تعذّر إتمام الطلب. راجع الربط وحالة الحساب.","Request failed. Check the connection and account status."));
+    }
+    return result;
+  };
+  function estimate(r) {
+    const band=priceBand(r);
+    return `<div class="estimate">
+      <b>${t("نطاق سعر عرض مقترح","Suggested asking range")}</b>
+      ${band?`<output dir="ltr">$${band.low} – $${band.high}</output>`:""}
+      <small>${t("تقدير تجريبي بالدولار يعتمد على طول الاسم والامتداد والأرقام والشرطات. لا يستخدم صفقات فعلية ولا يُضاف إلى الرسائل أو الإعلان.","Illustrative USD range based on length, extension, digits and hyphens. No sales data. Kept out of emails and listings.")}</small>
+      <details><summary>${t("احسب من مبيعات مشابهة","Use comparable sales")}</summary>
+        <form id="comps"><label>${t("أدخل ٣ أسعار بيع مشابهة أو أكثر بالدولار، بينها مسافات","Enter 3 or more comparable USD sales separated by spaces")}
+        <input name="sales" dir="ltr" required maxlength="600" placeholder="500 850 1100"></label>
+        ${submit(t("احسب الوسيط والنطاق","Calculate median and range"))}<p role="status"></p></form>
+      </details>
+      <details><summary>${t("قوة الدومين والروابط الخلفية","Domain rating and backlinks")}</summary>
+       <p>${t("افتح Ahrefs وأدخل الاسم للحصول على DR الأصلي. لا نولّد هذا المؤشر محليًا.","Enter the name at Ahrefs to check its official DR score. We do not calculate this metric locally.")}</p>
+       <div class="flex">${link("https://ahrefs.com/website-authority-checker","Ahrefs DR")} ${link("https://ahrefs.com/backlink-checker",t("فحص الروابط","Backlink checker"))}</div>
+       <form id="ahrefsReport"><label>${t("استيراد تقرير Ahrefs بصيغة CSV","Import an Ahrefs CSV report")}
+       <input name="report" required type="file" accept=".csv,.tsv"></label>
+       <small>${t("اختر تقرير النطاق لقراءة DR أو تقرير Backlinks لعدّ الصفحات المُحيلة. يبقى الملف على جهازك.","Use a domain overview for DR or a backlinks export to count referring pages. Your file stays local.")}</small>
+       ${submit(t("قراءة التقرير","Read report"))}<p role="status"></p></form>
+       ${btn("wikiLinks",t("افحص إشارات ويكيبيديا","Check Wikipedia links"),r.name)}
+       <small>${t("يرسل الفحص الاسم إلى ويكيبيديا العربية والإنجليزية. العينة محدودة وليست مجموع روابط الويب.","Sends the name to Arabic and English Wikipedia. This sample covers only those sources.")}</small>
+       <div class="stack" role="status"></div>
+      </details>
+    </div>`;
+  }
+  function publication(d){
+    const listed=services.published?.[d.id];
+    const path="/market.html?domain="+encodeURIComponent(d.name);
+    if(listed)return `<div class="marketBox">${link(location.origin+path,t("صفحة البيع المنشورة","Live sales page"))}
+      <small>${t("تنتهي بعد ٣٠ يومًا من التحقق أو عند تغيير الرابط أو الحالة أو انتهاء صلاحية التسويق.","Expires 30 days after verification or when the link, status or marketing access changes.")}</small>
+      ${btn("unpublish",t("سحب الإعلان","Withdraw listing"),d.id,"outline")}</div>`;
+    if(!allowed(d.name) || d.status!=="available")return "";
+    return `<details><summary>${t("النشر في السوق وصفحة البيع","Publish a hosted sales page")}</summary>
+      <div class="marketBox"><small>${t("يظهر اسم الدومين ورابط الشراء للعامة لمدة ٣٠ يومًا بعد إثبات الملكية بسجل TXT. أضف رابط شراء HTTPS عامًا من تعديل أولًا.","Publish the name and purchase link for 30 days after TXT verification. Add a public HTTPS purchase link under Edit first.")}</small>
+      ${safeUrl(d.purchase_url)?.startsWith("https://")?btn("challenge",t("عرض تعليمات التحقق","Show verification steps"),d.id):""}</div></details>`;
+  }
+  function subscribeButton(key) {
+    if(!services.paypal)return `<small>${t("الدفع غير مفعّل حاليًا","Checkout currently unavailable")}</small>`;
+    if(!user)return btn("mode",label("login"),"login","outline");
+    if(services.billing){
+      if(services.billing.plan!==key)return "";
+      if(services.billing.phase==="pending")return btn("subscribe",t("متابعة الاشتراك عبر PayPal","Continue with PayPal"),key,"primary");
+      return link("https://www.paypal.com/myaccount/autopay/",t("إدارة التجديد والإلغاء","Manage renewal and cancellation"));
+    }
+    return btn("subscribe",t("اشتراك متجدّد عبر PayPal","Subscribe with PayPal"),key,"primary");
+  }
+  const verdictLabels={
+    interested:["مهتم محتمل","Potential interest"],declined:["غير مهتم","Declined"],stop:["طلب عدم التواصل","Opted out"],
+    other:["رد للمراجعة","Needs review"],automatic:["رد آلي","Auto-reply"]
+  };
+  function mailboxPanel(){
+    const summaries=Object.entries(services.messages||{}).filter(([,m])=>m.verdict);
+    return `<section class="stack inboxInfo"><div class="row"><h3>Gmail</h3>${services.mail?`<bdi>${esc(services.mail)}</bdi>`:""}</div>
+      ${services.mail?`<p>${t("نفحص سلاسل العروض المرسلة كل خمس دقائق أثناء فتح التطبيق. التصنيف آلي ويحتاج مراجعة. لا تُرسل ردود آلية.","Sent offer threads are checked every five minutes while the app is open. Review automatic labels. No automatic replies.")}</p>
+      <div class="flex">${btn("sync",t("مراجعة الردود","Check replies"),"","outline")}${btn("disconnect",t("فصل Gmail","Disconnect Gmail"),"","link")}</div>`
+      :services.google?`<p>${t("اربط بريد حسابك نفسه. تطلب Google صلاحية القراءة والإرسال. يفحص الوكيل محادثات عروضك فقط ويخزّن التصنيف ووقت الرد دون نصه. كل إرسال يحتاج موافقة مستقلة.","Use the same email as your account. Google will request read and send access. We inspect only your offer threads and retain reply labels and timestamps without reply bodies. Each send requires approval.")}</p>${btn("google",t("ربط Gmail","Connect Gmail"),"","primary")}`
+      :`<small>${services.unavailable?t("تعذّر تحميل حالة الربط.","Connection status unavailable."):t("ربط Gmail الشخصي وتصنيف الردود بانتظار إعداد Google من إدارة الموقع.","Personal Gmail connections and reply labels await Google setup by the site operator.")}</small>`}
+      ${summaries.map(([id,s])=>{
+        const o=data.offers.find(v=>v.id===id);
+        if(!o)return "";
+        return item(o.company,esc(o.domain_name)+" · "+t(...verdictLabels[s.verdict]),btn("lead",t("مراجعة العميل","Review lead"),o.lead_id,"link"));
+      }).join("")}</section>`;
+  }
+  function subscriberControl(o,lead){
+    const log=services.messages?.[o.id];
+    if(log)return `<p>${log.sent?t("مرسل عبر Gmail","Sent via Gmail"):t("الإرسال غير مؤكّد. راجع Gmail ولا تعِد الإرسال.","Delivery unconfirmed. Check Gmail. Do not resend.")} ${log.verdict?t(...verdictLabels[log.verdict]):""}</p>`;
+    if(!services.mail || delivery.sender || delivery.unavailable || o.status!=="draft" || !lead?.contact_email || !eligible(lead))return "";
+    if(data.offers.some(other=>other.lead_id===lead.id && services.messages?.[other.id]?.verdict))return `<small>${t("توقفت المتابعة بسبب وصول رد.","Follow-up paused after a reply.")}</small>`;
+    return btn("mailReview",t("مراجعة الإرسال من Gmail","Review Gmail send"),o.id,"outline");
+  }
+  async function checkReplies(manual=false){
+    if(!services.mail || syncBusy || !user)return;
+    syncBusy=true; lastSync=Date.now();
+    const uid=user.id;
+    try{
+      const report=await commerce("sync");
+      if(user?.id!==uid)return;
+      if(report.changed || manual){
+        if(manual)await refresh();
+        else {
+          const fresh=await commerce("state");
+          if(user?.id!==uid)return;
+          services=fresh;
+          message(t("وصل رد جديد. حدّث حالة العروض لمراجعته.","New reply. Refresh offer status to review."));
+        }
+      }
+      if(manual)message(t("محادثات مفحوصة","Threads checked")+" "+report.checked+" · "+t("ردود جديدة","New replies")+" "+report.changed+" · "+t("تعذّر","Failed")+" "+report.failed,!!report.failed);
+    }finally{syncBusy=false;}
+  }
+  function autoCheck(){
+    if(!busy && !document.hidden && Date.now()-lastSync>=300000)checkReplies().catch(()=>{});
+  }
+  setInterval(autoCheck,60000);
+  document.addEventListener("visibilitychange",autoCheck);
+  const oauthKey="bx-gmail-oauth";
+  const url64=array=>btoa(String.fromCharCode(...array)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+  async function beginGoogle(){
+    if(location.origin!=="https://brainixy.com")fail(t("افتح brainixy.com للربط.","Open brainixy.com to connect Gmail."));
+    const state=url64(crypto.getRandomValues(new Uint8Array(32)));
+    const verifier=url64(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge=url64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
+    sessionStorage.setItem(oauthKey,JSON.stringify({uid:user.id,state,verifier,until:Date.now()+600000}));
+    const params=new URLSearchParams({client_id:services.google,redirect_uri:location.origin+"/",response_type:"code",
+      scope:"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send",
+      state,code_challenge:challenge,code_challenge_method:"S256",access_type:"offline",prompt:"consent",login_hint:user.email});
+    location.assign("https://accounts.google.com/o/oauth2/v2/auth?"+params);
+  }
+  async function finishConnect(){
+    if(!oauthReturn)return;
+    const pending=JSON.parse(sessionStorage.getItem(oauthKey)||"null");
+    sessionStorage.removeItem(oauthKey);
+    page="offers";
+    if(!pending || pending.uid!==user.id || pending.until<Date.now() || pending.state!==oauthReturn.get("state") || !oauthReturn.get("code"))return false;
+    await commerce("connect",{code:oauthReturn.get("code"),verifier:pending.verifier});
+    return true;
+  }
   const paid = () => hasPaidAccess(access);
   const allowed = (name) => paid() || (!!name && access?.free_domain === name);
   function planSummary() {
@@ -383,9 +513,10 @@ if (typeof document !== "undefined") {
           <div><strong dir="ltr">$${price}</strong> <small>${period}</small></div>
           <p>${benefit}</p>
           ${key === current ? `<b class="currentPlan">${t("خطتك الحالية", "Current plan")}</b>`
-            : key !== "free" ? `<small>${t("الدفع غير متاح حاليًا", "Checkout not yet available")}</small>`
+            : key !== "free" ? subscribeButton(key)
             : !user ? btn("mode", t("ابدأ مجانًا", "Start for free"), "signup", "primary") : ""}
         </article>`).join("")}</div>
+      ${services.paypal?`<p>${t("يتجدد الاشتراك تلقائيًا كل شهر أو كل ثلاثة أشهر. لإيقاف التجديد استخدم إعدادات الدفعات التلقائية في PayPal. يبدأ التفعيل بعد تأكيد التحصيل.","Renews automatically every month or three months. Cancel renewal in PayPal Automatic Payments. Access begins after confirmed payment.")} ${link("https://www.paypal.com/myaccount/autopay/",t("إدارة الاشتراكات","Manage subscriptions"))}</p>`:""}
       <p>${t("الأسعار بالدولار الأمريكي. يمكنك حفظ أي عدد من الدومينات. يبقى التسويق المجاني مرتبطًا بأول دومين حتى بعد أرشفته.", "Prices in USD. Save as many domains as you like. Free marketing stays with the first domain even if you archive it.")}</p>
       <p>${t("لكل حساب ١٢ بحثًا يوميًا في جميع الخطط. الإرسال التلقائي يتطلب حساب Gmail مرتبطًا وموافقة منفصلة لكل رسالة.", "All plans allow 12 searches per account per day. Automatic sending requires a linked Gmail account and approval of each message.")}</p>
     </div>`;
@@ -418,11 +549,11 @@ if (typeof document !== "undefined") {
       ${btn("jump", brand, "top", "logo footerLogo")}
       <nav class="footerGroup quickLinks" aria-labelledby="quickTitle">
         <h3 id="quickTitle">${t("روابط سريعة", "Quick links")}</h3>
-        <div>${quick.map(([id, text]) => btn("jump", text, id, "link")).join("")}</div>
+        <div><a class="marketLink" href="/market.html">${t("سوق الدومينات","Marketplace")}</a>${quick.map(([id, text]) => btn("jump", text, id, "link")).join("")}</div>
       </nav>
       <nav class="footerGroup legalLinks" aria-labelledby="legalTitle">
         <h3 id="legalTitle">${t("قانوني", "Legal")}</h3>
-        <div>${Object.entries(policyTitles()).map(([id, text]) => btn("policy", text, id, "link")).join("")}</div>
+        <div>${Object.entries(policyTitles()).map(([id, text]) => id==="privacy"?`<a class="marketLink" href="/privacy.html">${text}</a>`:btn("policy", text, id, "link")).join("")}</div>
       </nav>
       <div class="footerTools">
         <button type="button" class="langSwitch" dir="ltr" data-action="language"
@@ -451,6 +582,8 @@ if (typeof document !== "undefined") {
           "Marketing your first domain is free. See Pricing for plan details and search limits."),
       ],
       privacy: [
+        t("عند نشر إعلان، يظهر اسم الدومين ورابط الشراء للعامة. نتحقق من سجل TXT عبر Google DNS. فحص إشارات ويكيبيديا يرسل الاسم إلى ويكيبيديا. يتولى PayPal الدفع عند تفعيله.","When publishing, the domain and purchase URL are public. We verify TXT through Google DNS. Optional link checks send the domain to Wikipedia. PayPal handles payments when enabled."),
+        t("ربط Gmail اختياري. نحتفظ برمز وصول متجدد مشفّر ونقرأ محادثات العروض المرسلة لتصنيف الردود. نحفظ المعرّفات والتصنيف ووقت الرد دون نصه. لا تُستخدم الرسائل لتدريب النماذج أو الإعلان. يمكنك فصل الحساب من مركز التواصل وطلب حذف البيانات بالبريد.","Gmail is optional. We encrypt the refresh token and inspect sent offer threads for reply classification. We store IDs, labels and timestamps without reply bodies. Messages are never used for model training or advertising. Disconnect in Outreach and contact us to request deletion."),
         t("نستخدم Supabase لتسجيل الدخول وحفظ بيانات حسابك ودوميناتك والعملاء والعروض والمتابعات. تُرسل رسائل تأكيد الحساب عبر Resend. يتذكّر المتصفح اللغة والمظهر على جهازك، وتُحفظ بيانات جلستك في علامة التبويب.",
           "We use Supabase for sign-in and storage of account details, domains, leads, drafts and follow-ups. Resend delivers confirmation emails. Your browser saves language and theme preferences and keeps session data in the current tab."),
         t("فحص تسجيل الدومين الاختياري يرسل الاسم إلى Verisign. عند موافقتك على البحث، يراجع الوكيل مصادر عامة ومواقع الشركات ويفحص نطاقات البريد عبر خدمات DNS. عند اختيار Gemini، يتلقى القطاع واللغة والنتائج العامة لترتيبها. قد تستخدم Google هذه البيانات لتحسين خدماتها.",
@@ -459,7 +592,7 @@ if (typeof document !== "undefined") {
           "The delivery assistant processes approved messages and sends them through the linked Gmail account. To ask about your data or request a correction or deletion, contact us below."),
       ],
       refunds: [
-        t("الدفع الإلكتروني غير متاح حاليًا في Brainixy. لا تُحصّل المنصة رسوم اشتراك في الوقت الحالي.",
+        services.paypal?t("تتجدّد الاشتراكات عبر PayPal حتى الإلغاء. لإيقاف الدفعات القادمة ألغِ التفويض في PayPal. للاستفسار عن استرجاع دفعة تواصل معنا.","Subscriptions renew through PayPal until cancelled there. Contact us for refund requests."):t("الدفع الإلكتروني غير متاح حاليًا في Brainixy. لا تُحصّل المنصة رسوم اشتراك في الوقت الحالي.",
           "Checkout is currently unavailable. Brainixy is not collecting subscription payments at this time."),
         t("إذا ظهر في كشف حسابك خصم باسم Brainixy، تواصل معنا واذكر تاريخ العملية ومبلغها. لا ترسل كلمة المرور أو رقم البطاقة أو رمز التحقق.",
           "If a charge appears under the Brainixy name, email us with the transaction date and amount. Never include your password, card number or verification code."),
@@ -490,6 +623,7 @@ if (typeof document !== "undefined") {
       <span>${r.digits?t("يتضمن أرقامًا","Contains numbers"):t("بلا أرقام","No digits")}</span>
       <span>${r.dash?t("يتضمن شرطة","Contains hyphen"):t("بلا شرطات","No hyphens")}</span></div>
       <p>${r.sector ? t("قطاع مقترح للمشترين · ","Suggested buyer sector · ") + esc(t(sectors[r.sector],r.sector)) : t("جرّب تحديد القطاع يدويًا عند البحث عن مشترين.","Select a sector manually when searching for buyers.")}</p>
+      ${estimate(r)}
       <div class="flex">${r.registry ? checkRegistration(r.name) : ""}${btn("labIdeas", t("اقترح بدائل","Suggest alternatives"),r.stem,"link")}</div>
     </div>`;
   }
@@ -620,7 +754,7 @@ if (typeof document !== "undefined") {
        <h1>${t("سوّق دوميناتك", "Market domains")}<br><em>${t("بالذكاء الاصطناعي", "with AI")}</em></h1>
        <p>${t("اكتشف المشترين المحتملين، وجهّز عروضًا مخصّصة، وتابع مفاوضاتك من مكان واحد.", "Discover potential buyers, craft personalized offers and track every negotiation in one place.")}</p>
        <div class="flex heroActions">${btn("mode", t("ابدأ مجانًا", "Start for free") + icon("arrow"), "signup", "primary")}${btn("jump", t("جرّب أدوات الدومينات", "Try domain tools"), "tools", "outline", "research")}</div>
-       ${btn("jump", t("تسويق أول دومين مجاني · عرض الخطط", "Market your first domain free · View plans"), "pricing", "link pricingJump")}
+       <a class="marketLink" href="/market.html">${t("تصفّح سوق الدومينات","Explore the domain market")} ↗</a> ${btn("jump", t("تسويق أول دومين مجاني · عرض الخطط", "Market your first domain free · View plans"), "pricing", "link pricingJump")}
        </div>${globe()}</div></div>
        <div class="wrap features" id="features">${features.map(([ico, title, txt], i) => `<article class="feature tone${i}"><i>${icon(ico)}</i><div><h3>${title}</h3><p>${txt}</p></div></article>`).join("")}</div>
        ${lab()}
@@ -892,6 +1026,7 @@ if (typeof document !== "undefined") {
       <div class="row">${["leads", "offers"].map((k, n) => btn("related", label(k) + " <strong>" + (n ? offers : leads) + "</strong>", k + "|" + d.name, "link")).join("")}</div>
       <div class="domainProgress">${progress.map(([name,n])=>`<span>${name}<strong>${n}</strong></span>`).join("")}</div>
       ${link(d.purchase_url, t("رابط الشراء", "Purchase URL"))}
+      ${publication(d)}
       ${d.status === "available" && allowed(d.name) ? `<details class="saleTools"><summary>${t("صفحة بيع مستقلة","Standalone sales page")}</summary>
         ${safeUrl(d.purchase_url)?.startsWith("https://") ? `<small>${t("ملف HTML يتضمن الدومين ورابط الشراء. تأكّد أن الرابط عام قبل نشر الملف بنفسك. لن ننشره تلقائيًا.","The HTML file includes your name listing and purchase URL. Verify the link is public before hosting the file yourself.")}</small>
         <div class="flex">${btn("saleAr","تنزيل بالعربية",d.id)}${btn("saleEn","Download in English",d.id)}</div>`
@@ -909,7 +1044,7 @@ if (typeof document !== "undefined") {
       'maxlength="500"',
     );
   function domains() {
-    return `${planSummary()}<section class="stack"><h3>${t("إضافة دومين", "Add domain")}</h3>${!paid() ? `<small>${access?.free_domain ? t("يمكنك حفظ دومينات أخرى. تسويقها يحتاج اشتراكًا، والدفع غير متاح حاليًا.", "You can save more domains. Marketing them needs a subscription. Checkout is not yet available.") : t("تأكّد من الاسم، فالتسويق المجاني يبقى مع أول دومين حتى بعد أرشفته.", "Check the spelling. Free marketing stays with your first domain even after archival.")}</small>` : ""}<form id="domain" class="inlineFields">${input("name", t("اسم الدومين", "Domain name"), "", "text", 'required maxlength="253" placeholder="example.com"')}${purchase()}${submit(t("إضافة", "Add"))}</form></section>
+    return `${planSummary()}<a class="marketLink" href="/market.html" target="_blank" rel="noopener">${t("زيارة سوق الدومينات","Visit the marketplace")} ↗</a><section class="stack"><h3>${t("إضافة دومين", "Add domain")}</h3>${!paid() ? `<small>${access?.free_domain ? t("يمكنك حفظ دومينات أخرى. تسويقها يحتاج اشتراكًا. راجع الخطط المتاحة.", "You can save more domains. Marketing them requires a subscription. Check the available plans.") : t("تأكّد من الاسم، فالتسويق المجاني يبقى مع أول دومين حتى بعد أرشفته.", "Check the spelling. Free marketing stays with your first domain even after archival.")}</small>` : ""}<form id="domain" class="inlineFields">${input("name", t("اسم الدومين", "Domain name"), "", "text", 'required maxlength="253" placeholder="example.com"')}${purchase()}${submit(t("إضافة", "Add"))}</form></section>
     <details class="portfolioLab"><summary>${t("تحليل الدومين وتوليد أسماء","Analyze and generate domain names")}</summary>${lab()}</details>
     ${data.domains.length ? filtered('<div class="portfolio">' + data.domains.map(domainCard).join("") + "</div>") : empty("domains", t("ستجد دوميناتك هنا بعد إضافتها", "Add a domain to see it here"))}`;
   }
@@ -1411,6 +1546,8 @@ if (typeof document !== "undefined") {
   }
   function deliveryControls(o, lead, job) {
     if (!delivery.sender) return "";
+    if(!job && lead && data.offers.some(v=>v.lead_id===lead.id && services.messages?.[v.id]?.verdict))
+      return `<small>${t("وصل رد. راجع العميل قبل أي متابعة.","Reply received. Review the lead before following up.")}</small>`;
     const statuses = {
       queued: t("بانتظار الإرسال", "Queued for sending"),
       sending: t(
@@ -1474,7 +1611,7 @@ if (typeof document !== "undefined") {
       (o) => offerTab === "all" || o.status === offerTab,
     );
     return (
-      `<section class="stack"><div class="row"><h3>${t("مراجعة العروض", "Review offers")}</h3>${btn("reloadDelivery", t("تحديث الحالة", "Refresh status"), "", "link")}</div><p>${delivery.unavailable ? t("تعذّر تحميل حالة الإرسال. حدّث الحالة قبل التواصل.", "Delivery status unavailable. Refresh before contacting anyone.") : delivery.enabled ? t("بعد موافقتك، يفحص المساعد قائمة الانتظار كل ساعة ويرسل عبر Gmail. كل متابعة تحتاج موافقة جديدة. لا تسجّل تواصلًا يدويًا لعرض بانتظار الإرسال.", "After approval, the assistant checks the queue hourly and sends via Gmail. Approve each follow-up separately. Do not contact queued recipients manually.") : t("راجع المسودة وانسخها، ثم سجّل التواصل اليدوي بعد حصوله. الإرسال التلقائي غير مفعّل لهذا الحساب.", "Review and copy a draft, then log external contact. Automatic sending is off for this account.")}</p><div class="flex">${btn("go", label("leads"), "leads")}${offerTab !== "recorded" && reviewable().length > 1 ? btn("reviewGroup", t("مراجعة الإرسال التلقائي", "Review automatic sending"), "", "primary", "send") : ""}</div></section>` +
+      mailboxPanel()+`<section class="stack"><div class="row"><h3>${t("مراجعة العروض", "Review offers")}</h3>${btn("reloadDelivery", t("تحديث الحالة", "Refresh status"), "", "link")}</div><p>${delivery.unavailable ? t("تعذّر تحميل حالة الإرسال. حدّث الحالة قبل التواصل.", "Delivery status unavailable. Refresh before contacting anyone.") : delivery.enabled ? t("بعد موافقتك، يفحص المساعد قائمة الانتظار كل ساعة ويرسل عبر Gmail. كل متابعة تحتاج موافقة جديدة. لا تسجّل تواصلًا يدويًا لعرض بانتظار الإرسال.", "After approval, the assistant checks the queue hourly and sends via Gmail. Approve each follow-up separately. Do not contact queued recipients manually.") : services.mail ? t("احفظ النص ثم راجع كل عرض على حدة قبل الإرسال.","Save the text and review each message before sending.") : t("راجع المسودة وانسخها، ثم سجّل التواصل اليدوي بعد حصوله. الإرسال التلقائي غير مفعّل لهذا الحساب.", "Review and copy a draft, then log external contact. Automatic sending is off for this account.")}</p><div class="flex">${btn("go", label("leads"), "leads")}${offerTab !== "recorded" && reviewable().length > 1 ? btn("reviewGroup", t("مراجعة الإرسال التلقائي", "Review automatic sending"), "", "primary", "send") : ""}</div></section>` +
       `<div class="miniTabs flex">${["all", "draft", "recorded"].map((k) => btn("offerTab", k === "all" ? t("الكل", "All") : label(k), k, k === offerTab ? "on" : "")).join("")}</div>` +
       filtered(
         rows
@@ -1482,13 +1619,13 @@ if (typeof document !== "undefined") {
             const lead = data.leads.find((l) => l.id === o.lead_id);
             const job = delivery.items?.[o.id];
             const disabled =
-              job ||
+              job || services.messages?.[o.id] ||
               delivery.unavailable ||
               o.status === "recorded" ||
               !lead ||
               !eligible(lead);
             return `<section data-search="${esc(o.company + " " + o.domain_name)}" data-related="${esc(o.domain_name)}" id="offer-${o.id}"><div class="row"><h3>${esc(o.company)} · ${label(o.kind)}</h3>${badge(o.status)}</div><p>${esc(o.domain_name)} ${esc(o.recorded_at?.slice(0, 10))}</p><form class="stack" data-offer="${o.id}"><textarea aria-label="${label("draft")}" class="draft" name="draft" dir="auto" maxlength="3000" required ${disabled ? "readonly" : ""}>${esc(o.draft)}</textarea>
- ${disabled ? "" : `<div class="flex">${submit()}${btn("copy", t("نسخ", "Copy"), o.id)}${btn("record", t("تسجيل تواصل سابق", "Log external contact"), o.id)}</div>`}</form>${deliveryControls(o, lead, job)}</section>`;
+ ${disabled ? "" : `<div class="flex">${submit()}${btn("copy", t("نسخ", "Copy"), o.id)}${btn("record", t("تسجيل تواصل سابق", "Log external contact"), o.id)}</div>`}</form>${deliveryControls(o, lead, job)}${subscriberControl(o,lead)}</section>`;
           })
           .join(""),
       )
@@ -1586,11 +1723,14 @@ if (typeof document !== "undefined") {
         }
       }),
     );
-    const [mailbox, plan] = await Promise.all([
+    const [mailbox, plan, extras] = await Promise.all([
       db.rpc("outreach", { op: "list" }),
       db.rpc("marketing_access"),
+      commerce("state").catch(()=>({unavailable:true})),
     ]);
     if (uid === user?.id) {
+      services=extras;
+      setTimeout(autoCheck,1000);
       access = plan.error ? null : plan.data;
       delivery = mailbox.error ? { unavailable: true } : mailbox.data || {};
       data = next;
@@ -1647,7 +1787,7 @@ if (typeof document !== "undefined") {
   }
   async function handleForm(form) {
     const f = Object.fromEntries(new FormData(form));
-    for (const k in f) if (!["password","repeat"].includes(k)) f[k] = f[k].trim();
+    for (const k in f) if (typeof f[k] === "string" && !["password","repeat"].includes(k)) f[k] = f[k].trim();
     if (form.id === "forgot" && mode === "forgot") {
       if (cooldownSeconds(Number(sessionStorage.getItem(cooldownKey)))) return;
       authEmail = f.email;
@@ -1671,6 +1811,24 @@ if (typeof document !== "undefined") {
       return;
     }
     const a = form.dataset;
+    if(form.id==="ahrefsReport"){
+      const file=f.report;
+      if(!file || file.size>5000000) fail(t("اختر ملفًا حتى ٥ ميغابايت.","Use a file up to 5 MB."));
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      const text=new TextDecoder(bytes[0]===255 && bytes[1]===254?"utf-16le":"utf-8").decode(bytes);
+      const result=ahrefsReport(text,(inspected||{name:"solarnest.com"}).name);
+      form.querySelector("p").textContent=result.rating!==null ? t("حسب الملف","From file")+" · DR "+result.rating+"/100"
+        :result.pages ? t("صفحات مُحيلة","Referring pages")+" "+result.pages+" · "+t("نطاقات","Domains")+" "+result.domains
+        :t("لم نجد بيانات مطابقة للاسم. استخدم تقريرًا بعناوين إنجليزية.","No matching rows. Use a report with English columns.");
+      return;
+    }
+    if(form.id==="comps"){
+      const r=priceBand(inspected,f.sales);
+      form.querySelector("p").textContent=r
+        ? t("الوسيط ","Median ")+"$"+r.mid+t(" · نطاق النصف الأوسط "," · Middle 50% ")+"$"+r.low+" – $"+r.high
+        : t("أدخل ثلاثة أسعار موجبة على الأقل، دون فواصل آلاف.","Enter at least three positive sale prices without thousands separators.");
+      return;
+    }
     if (form.id === "inspect") {
       const report = nameReport(f.domain, sectors);
       if (!report) fail(t("اكتب دومينًا صحيحًا مثل solarnest.com","Enter a valid domain like solarnest.com"));
@@ -1777,6 +1935,7 @@ if (typeof document !== "undefined") {
     recoveryUser = "";
     recoveryRequested = false;
     authEmail = "";
+    services={};lastSync=0;
     inspected = null;
     lookup = {};
     ideas = [];
@@ -1799,6 +1958,73 @@ if (typeof document !== "undefined") {
   }
   async function action(b) {
     const { action: k, id } = b.dataset;
+    if(k==="wikiLinks"){
+      const box=b.closest("details").querySelector('div[role="status"]');
+      box.textContent=t("جارٍ الفحص…","Checking…");
+      const report=await referenceSample(id);
+      box.innerHTML=`<small>${report.failed===4?t("تعذّر الفحص","Check unavailable"):t("صفحات تشير للدومين","Referring pages")+" · "+report.items.length+(report.failed?t(" · عيّنة جزئية"," · Partial result"):"")}</small>`+
+        report.items.map(row=>link(row.source,row.title)).join("");
+      return;
+    }
+    if(k==="challenge"){
+      const r=await commerce(k,{id});
+      b.parentNode.innerHTML=`<p>${t("أضف سجل DNS من نوع TXT عند مزوّد الدومين ثم ارجع للتحقق. لا تحذف أي سجلات أخرى.","Add this TXT record at your DNS provider, then verify. Keep existing records.")}</p>
+        <b>${t("الاسم","Name")}</b><code dir="ltr">${esc(r.host)}</code>
+        <b>${t("القيمة","Value")}</b><code dir="ltr">${esc(r.value)}</code>
+        <small>${t("رابط الشراء الذي سيظهر للعامة","Public purchase link")}</small><bdi>${esc(r.url)}</bdi>
+        ${btn("publish",t("تحقّق وانشر في السوق","Verify and publish"),id,"primary")}`;
+      return;
+    }
+    if(k==="publish" || k==="unpublish"){
+      const box=b.closest(".marketBox");
+      const fields=k==="publish"?{value:box.querySelectorAll("code")[1].textContent,url:box.querySelector("bdi").textContent}:{};
+      await commerce(k,{id,...fields});
+      await refresh();
+      message(k==="publish"?t("نُشرت صفحة الدومين.","Listing published."):t("تم سحب الإعلان.","Listing withdrawn."));
+      return;
+    }
+    if(k==="google")return beginGoogle();
+    if(k==="sync")return checkReplies(true);
+    if(k==="disconnect"){
+      if(!confirm(t("فصل Gmail وإيقاف فحص الردود لهذا الحساب؟","Disconnect Gmail and stop monitoring this account?")))return;
+      const result=await commerce("disconnect");
+      await refresh();
+      message(result.revoked?t("تم فصل Gmail.","Gmail disconnected."):t("حذفنا الربط محليًا. ألغِ صلاحيات التطبيق من حساب Google أيضًا.","Connection removed. Also revoke access in Google settings."));
+      return;
+    }
+    if(k==="subscribe"){
+      const {url}=await commerce("checkout",{plan:id});
+      if(new URL(url).origin!=="https://www.paypal.com")throw Error();
+      location.assign(url);return;
+    }
+    if(k==="closeMail")return b.closest("dialog").close();
+    if(k==="mailReview"){
+      const o=data.offers.find(v=>v.id===id);
+      const lead=data.leads.find(l=>l.id===o.lead_id);
+      if(document.querySelector("#offer-"+id+" textarea").value!==o.draft)fail(t("احفظ تعديلاتك أولًا.","Save changes first."));
+      validateDraft(o.draft,o.domain_name);
+      const dialog=document.createElement("dialog");
+      dialog.className="planDialog";
+      dialog.innerHTML=`<div class="stack"><h3>${t("مراجعة رسالة واحدة","Review one email")}</h3>
+      <bdi>${esc(services.mail)} → ${esc(lead.contact_email)}</bdi><pre dir="auto">${esc(o.draft)}</pre>
+      <label class="check"><input type="checkbox" required>${t("أوافق على إرسال هذا النص لهذا المستلم فقط.","I approve this exact message to this recipient only.")}</label>
+      <div class="flex">${btn("mailSend",t("إرسال الآن","Send now"),id,"primary")}${btn("closeMail",t("إلغاء","Cancel"))}</div></div>`;
+      dialog.snapshot={id,domain:o.domain_name,draft:o.draft,address:lead.contact_email,approved:true};
+      root.append(dialog);
+      dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+      dialog.showModal();return;
+    }
+    if(k==="mailSend"){
+      const dialog=b.closest("dialog");
+      if(!dialog.querySelector("input").reportValidity())return;
+      const payload=dialog.snapshot;
+      dialog.close();
+      let ok=false;
+      try{ok=(await commerce("deliver",payload)).sent===true;}catch{}
+      await refresh();
+      message(ok?t("أكّد Gmail الإرسال.","Gmail confirmed delivery."):t("لم يتأكد الإرسال. راجع مجلد المرسلة ولا تكرّر المحاولة.","Unconfirmed. Check Sent and do not retry."),!ok);
+      return;
+    }
     if (k === "saleAr" || k === "saleEn") {
       const domain = active().find(d => d.id === id);
       const language = k === "saleAr" ? "ar" : "en";
@@ -1892,7 +2118,7 @@ if (typeof document !== "undefined") {
     if (k === "language") {
       const fromFooter = !!b.closest("footer");
       // Both languages use the same form order and option values.
-      const fields = "input:not([type=password]), textarea, select";
+      const fields = "input:not([type=password]):not([type=file]), textarea, select";
       const previous = Array.from(root.querySelectorAll(fields));
       const expanded = Array.from(
         root.querySelectorAll("details"),
@@ -2235,6 +2461,7 @@ if (typeof document !== "undefined") {
       fetch("supabase/functions/prospects/" + file + ".json").then(r => r.json()).catch(() => ({}))));
     const { session } = await query(db.auth.getSession());
     if (!session) {
+      services=await commerce("config").catch(()=>({}));
       if (recoveryLink) mode = "forgot";
       render();
       return;
@@ -2249,7 +2476,10 @@ if (typeof document !== "undefined") {
         return;
       }
       user = verified;
+      const connected=await finishConnect().catch(()=>false);
       await refresh();
+      if(oauthReturn)message(connected?t("تم ربط Gmail.","Gmail connected."):t("تعذّر الربط. اختر نفس بريد حسابك وامنح الصلاحيات المطلوبة.","Connection failed. Use your account email and grant the requested permissions."),!connected);
+      if(paymentReturn)message(paid()?t("تم تفعيل الاشتراك.","Subscription active."):t("لم يتأكد الدفع بعد. تحقق من PayPal قبل إعادة المحاولة.","Payment not yet confirmed. Check PayPal before trying again."));
     } catch (e) {
       reset();
       throw e;

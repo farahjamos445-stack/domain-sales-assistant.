@@ -63,3 +63,15 @@ Run supabase/outreach_test.sql as a single transaction for rollback-only databas
 ## Local checks
 
 Run `node test.js` on Node 20+ for offline tests, including mocked model responses. Serve the root as static files for interface tests. Live research accepts only the production origins listed in the function.
+
+## Hosted listings, Gmail and PayPal
+
+Deploy the commerce Edge Function from supabase/functions with commerce/index.ts as entrypoint, commerce/gmail.mjs, commerce/paypal.mjs and prospects/contacts.mjs. Public operations are config and catalog. The PayPal webhook uses signed event verification at ?hook=paypal. The function therefore runs without gateway JWT verification and validates all account operations against Auth getUser before privileged RPC calls. Keep the service key exclusively in the Edge environment. The bx_integration RPC is accessible only to the backend. Run supabase/market_test.sql as a rollback-only test after the migration.
+
+A publication requires a current marketing entitlement, a public HTTPS purchase URL, an available domain and the account-specific _brainixy TXT record. A URL or status edit withdraws the listing. The 30-day clock is independent of billing. No domain is published by default.
+
+Use Google web OAuth with PKCE and the exact redirect https://brainixy.com/ and verified privacy page /privacy.html. Configure BX_GOOGLE_ID, BX_GOOGLE_SECRET, and BX_MAIL_KEY (32 random bytes encoded as base64). Losing or changing the key requires reconnecting mailboxes. Restrict the Google test audience until the restricted scope verification is complete. Reply checks run in a visible authenticated tab every 5 minutes for up to 12 previously sent offer threads at a time. Disconnect deletes the encrypted refresh token. Single-message send requires explicit review and never retries uncertain results. The existing owner's sender remains exclusively on the original approved delivery queue.
+
+Live billing is off until BX_PAYPAL_MODE=live and BX_PAYPAL_CLIENT, BX_PAYPAL_SECRET, BX_PAYPAL_WEBHOOK, BX_PAYPAL_MONTHLY, BX_PAYPAL_QUARTERLY are set on the server. Only preconfigured USD 45/month and USD 100/3-month plans without additional fees are accepted. Subscribe the webhook to BILLING.SUBSCRIPTION lifecycle events plus PAYMENT.SALE.COMPLETED, PAYMENT.SALE.REFUNDED and PAYMENT.SALE.REVERSED. Platform access is granted by verified payments only. Reversed or refunded sales revoke that period, including partial refunds. Cancellation stops renewal without invalidating settled periods. Verify live account eligibility, plan ownership, notification delivery and refund terms before enabling. Tests are mocked and cannot certify provider setup.
+
+The pricing lab returns a heuristic asking range or an interquartile range for user-entered comparable sales. Ahrefs reports are parsed locally, with English CSV/TSV headers. The Wikipedia checker looks for references from the English and Arabic article namespaces only.

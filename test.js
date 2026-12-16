@@ -138,6 +138,7 @@ async function research() {
 }
 research()
   .then(() => import("./contact-test.mjs"))
+  .then(() => import("./integration-test.mjs"))
   .then(() =>
     console.log(
       "Bilingual drafts, pricing, URLs, escaping and research passed",
