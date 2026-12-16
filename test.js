@@ -215,3 +215,24 @@ for (const plan of ["monthly","quarterly"]) {
 }
 assert.equal(hasPaidAccess(null),false);
 assert.equal(hasPaidAccess({plan:"free", ends_at:expires},0),false);
+const { nameReport, generateNames, matchingWords, freshBatch } = require("./app");
+assert.equal(nameReport("PaySila.com",sectors).sector, "Payments");
+assert.equal(nameReport("PaySila.com",sectors).checks,3);
+assert.equal(nameReport("payment-123.test",sectors).checks,0);
+assert.equal(nameReport("a.b.com",sectors).registry,false);
+assert.equal(nameReport("a.com?evil",sectors),null);
+assert.equal(generateNames("<a>", "com").length,0);
+assert.equal(new Set([0,1,2].flatMap(n=>generateNames("solar","net",n))).size,27);
+assert.deepEqual(matchingWords({company:"PaySystems",detail:"Payment solutions"},"paysila.com"),["pay"]);
+const first = [{company:"Alpha",contact:{email:"biz@a.test"}}];
+assert.deepEqual(freshBatch(first,[{company:"al pha"},{company:"B",contact:{email:"BIZ@a.test"}},{company:"Gamma"}]),[{company:"Gamma"}]);
+const {salePage} = require("./app");
+const listing = {name:"sample.test",status:"available",purchase_url:"https://example.test/view?x=1&y=2",notes:"private_notes"};
+for (const language of ["ar","en"]) {
+  const html=salePage(listing,language);
+  assert.ok(html.includes('lang="'+language+'"'));
+  assert.ok(html.includes('href="https://example.test/view?x=1&amp;y=2"'));
+  assert.ok(!html.includes("private_notes"));
+}
+assert.equal(salePage({...listing,purchase_url:"javascript:void(0)"},"ar"),"");
+assert.equal(salePage({...listing,status:"sold"},"ar"),"");

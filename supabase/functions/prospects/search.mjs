@@ -18,10 +18,29 @@ const paymentPages = [
   ["Paytrail", "https://www.paytrail.com/en/contact", "a merchant campaign about omnichannel checkout"],
   ["Payssion", "https://www.payssion.com/en/contact.html", "a regional guide to alternative payment methods"],
   ["Chargebacks911", "https://chargebacks911.com/contact/", "a merchant resource about preventing payment disputes"],
+  ["HyperPay","https://www.hyperpay.com/","a merchant guide to regional payment gateways"],
+  ["Dinarak","https://dinarak.com/","a guide to sending money with a mobile wallet"],
+  ["Geidea","https://www.geidea.net/ksa/en","a showcase for in-store payment experiences"],
+  ["Paydock","https://paydock.com/","a demonstration of payment orchestration"],
+  ["Paymentwall","https://www.paymentwall.com/contacts","a multilingual checkout demonstration"],
+  ["Payway","https://www.payway.com/contact","a guide for merchants comparing card processing options"],
+  ["CCAvenue","https://www.ccavenue.com/","a showcase of checkout options for merchants"],
+  ["Paystack","https://paystack.com/","a campaign introducing digital payments to new merchants"],
+  ["Easebuzz","https://easebuzz.in/contact/","a merchant onboarding page for online payments"],
+  ["Oceanpayment","https://oceanpayment.com/","a guide to international checkout options"],
+  ["Pay.nl","https://www.pay.nl/","an overview of local checkout options for merchants"],
+  ["Gr4vy","https://gr4vy.com/contact/","a demonstration of payment routing across providers"],
+  ["Spreedly","https://www.spreedly.com/contact-us","a guide to managing multiple payment gateways"],
 ];
-function directory(term, lang) {
+// Market relevance, not a claim of legal domicile.
+const regions = {
+  JO:["Dinarak","HyperPay"], SA:["Geidea","HyperPay"], AE:["Zbooni","Paymennt","NymCard"],
+  EG:["PaySky"], BH:["Beyon Money"], IN:["CCAvenue","Easebuzz","PaySprint"],
+  GB:["PayAlly","Paydock"], US:["Payway","Paymentwall","Chargebacks911","Payzli","Gr4vy","Spreedly"],
+};
+function directory(term, lang, market) {
   if (!["Payments", "Fintech"].includes(term)) return [];
-  return paymentPages.map(([company, url, use]) => ({
+  return paymentPages.filter(([name]) => !market || regions[market]?.includes(name)).map(([company, url, use]) => ({
     company, url, detail: lang === "ar" ? "حلول المدفوعات" : "Payment services",
     directory: true, source: company,
     fit: lang === "en" ? "The domain could be a memorable address for " + use + "."
@@ -74,17 +93,18 @@ async function data(url, options = {}) {
   }
   return res.json();
 }
-async function registry(term) {
+async function registry(term, market) {
   const q = new URLSearchParams({
     "filter[entity.legalName]": term,
     "filter[entity.status]": "ACTIVE",
-    "page[size]": "30",
+    "page[size]": "120",
+    ...(market ? { "filter[entity.legalAddress.country]": market } : {}),
   });
   const records = await data("https://api.gleif.org/api/v1/lei-records?" + q);
   return records.data
     .filter(
       (r) =>
-        r.attributes.entity.status === "ACTIVE" && /^[A-Z0-9]{20}$/.test(r.id),
+        r.attributes.entity.status === "ACTIVE" && (!market || r.attributes.entity.legalAddress?.country === market) && /^[A-Z0-9]{20}$/.test(r.id),
     )
     .map((r) => ({
       company: r.attributes.entity.legalName.name,
@@ -93,13 +113,13 @@ async function registry(term) {
       url: "https://search.gleif.org/#/record/" + r.id,
     }));
 }
-async function encyclopedia(term) {
+async function encyclopedia(term, country) {
   const base = "https://en.wikipedia.org";
   const q = new URLSearchParams({
     action: "query",
     generator: "search",
-    gsrsearch: term + " company",
-    gsrlimit: "60",
+    gsrsearch: term + " company" + (country ? " " + country : ""),
+    gsrlimit: "240",
     gsrnamespace: "0",
     format: "json",
     formatversion: "2",
@@ -113,7 +133,8 @@ async function encyclopedia(term) {
       (p) =>
         /company|corporation|manufacturer|startup|retailer|provider|firm|brand|bank\b|business|شركة|مؤسسة|مصرف/i.test(
           p.description,
-        ) && !/defunct|former |dissolved|منحلة/i.test(p.description),
+         ) && !/defunct|former |dissolved|insolvent|bankrupt|liquidated|منحلة|business(man|woman|person)|entrepreneur|\bborn \d|^company that |^claims for |^new model of |\d{4}\s*[-–]\s*\d{4}/i.test(p.description)
+          && !/^(list of |history of |payment service provider$|payments bank$)/i.test(p.title),
     )
     .sort((a, b) => a.index - b.index)
     .map((p) => ({
@@ -178,21 +199,35 @@ async function rank(key, lang, term, items) {
   // Ranking may return a short or partial list. Retain all other candidates.
   return [...results, ...items.filter((_, i) => !seen.has(i))];
 }
-async function candidates({ term, lang }, key, seeds) {
+async function candidates({ term, lang, batch, market, country }, key, seeds) {
   const sources = await Promise.allSettled([
-    encyclopedia(term),
-    registry(term),
+    encyclopedia(term, country),
+    registry(term, market),
   ]);
   if (!seeds.length && sources.every((s) => s.status === "rejected")) throw Error("offline");
   const names = new Set();
-  const items = [...seeds, ...sources.flatMap((s) => s.value || [])]
+  // Keep the first 17 reviewed sites in the original batch. Additional
+  // sites start the next batch when enough public candidates are available.
+  const normalize = value => value.toLowerCase().replace(/\s/g, "");
+  const official = new Set(seeds.map(s => normalize(s.company)));
+  const [wiki, registryRows] = sources.map(s => s.value || []);
+  // Keep verified legal-address matches visible for regional research.
+  const rows = market
+    ? [...wiki.slice(0, 12), ...registryRows.slice(0, 10), ...wiki.slice(12), ...registryRows.slice(10)]
+    : [...wiki, ...registryRows];
+  const pool = rows.filter(r => !official.has(normalize(r.company)));
+  pool.unshift(...seeds.slice(0, 17));
+  pool.splice(30, 0, ...seeds.slice(17));
+  const candidates = pool
     .filter(({ company }) => {
-      const name = company.toLowerCase().replace(/\s/g, "");
+      const name = normalize(company);
       if (!name || company.length > 150 || names.has(name)) return false;
       names.add(name);
       return true;
     })
-    .slice(0, 30)
+    .slice(0, 120);
+  const hasMore = (batch + 1) * 30 < candidates.length;
+  const items = candidates.slice(batch * 30, (batch + 1) * 30)
     .map((item) => ({
       ...item,
       fit: item.fit || (lang === "ar"
@@ -203,7 +238,7 @@ async function candidates({ term, lang }, key, seeds) {
   if (key && items.length) {
     try {
       return {
-        engine: "gemini",
+        engine: "gemini", hasMore, batch,
         items: await rank(key, lang, term, items),
       };
     } catch (error) {
@@ -219,14 +254,14 @@ async function candidates({ term, lang }, key, seeds) {
   }
   return {
     engine: key ? "unavailable" : "public",
-    reason,
+    reason, hasMore, batch,
     items,
   };
 }
 
-export async function search({ term, lang, contacts = false }, key) {
-  const seeds = contacts ? directory(term, lang) : [];
-  const result = await candidates({ term, lang }, key, seeds);
+export async function search({ term, lang, contacts = false, batch = 0, market = "", country = "" }, key) {
+  const seeds = contacts ? directory(term, lang, market) : [];
+  const result = await candidates({ term, lang, batch, market, country }, key, seeds);
   if (contacts) {
     result.items = await enrich(result.items);
     result.items.sort((a, b) => Number(!!b.contact?.email) - Number(!!a.contact?.email));

@@ -5,25 +5,37 @@ function hasPrice(s, domain) {
     s,
   );
 }
-// Rank locally. Private portfolio names never leave the application for research.
+// Derive evidence locally, independently of public-sector and AI queries.
+function matchingWords(item, domain) {
+  const stem = domain.toLowerCase().split(".")[0].replaceAll("-", "");
+  const source = [item.company, item.detail, item.fit].join(" ").toLowerCase();
+  const ignored = new Set("the and inc ltd company group llc for could page domain name use used with your this dedicated".split(" "));
+  const terms = new Set(source.match(/[a-z]{3,}/g) || []);
+  for (const root of ["pay","solar","bank","cloud","shop","health","travel","tech","card","wallet","link","home","media","learn","food","green","store","hotel","care","market","energy","mobile","crypto","smart"]) {
+    if ([...terms].some(w => w.startsWith(root))) terms.add(root);
+  }
+  return [...terms].filter(w => !ignored.has(w) && stem.includes(w))
+    .sort((a,b) => b.length-a.length)
+    .filter((w,i,all) => !all.slice(0,i).some(longer => longer.includes(w))).slice(0,3);
+}
 function rankLocal(items, domain) {
-  const name = domain.split(".")[0].replaceAll("-", "").toLowerCase();
-  const score = (item) =>
-    [
-      ...new Set(
-        (item.company + " " + item.detail).toLowerCase().match(/[a-z]{3,}/g) ||
-          [],
-      ),
-    ]
-      .filter(
-        (word) =>
-          name.includes(word) &&
-          !["the", "and", "inc", "ltd", "company", "group", "llc"].includes(
-            word,
-          ),
-      )
-      .reduce((n, w) => n + w.length, 0);
-  return [...items].sort((a, b) => score(b) - score(a));
+  const scored = items.map(item => ({
+    item, score: matchingWords(item, domain).reduce((n, w) => n+w.length, 0),
+  }));
+  return scored.sort((a,b) => b.score-a.score).map(x => x.item);
+}
+function freshBatch(previous, incoming) {
+  const companies = new Set(), emails = new Set();
+  const unique = r => {
+    const name = r.company.toLowerCase().replace(/\s/g, "");
+    const email = r.contact?.email?.toLowerCase();
+    if (!name || companies.has(name) || (email && emails.has(email))) return false;
+    companies.add(name);
+    if (email) emails.add(email);
+    return true;
+  };
+  previous.forEach(unique);
+  return incoming.filter(unique);
 }
 // Keep the connected sender's company correspondence independent of the UI.
 function draftLanguage(uiLanguage, mailbox) {
@@ -134,6 +146,72 @@ function detectSector(text, sectors) {
   return "";
 }
 
+// A transparent naming checklist. No price prediction or provider request.
+function nameReport(value, sectors) {
+  const name = value.trim().toLowerCase();
+  if (!domainPattern.test(name) || name.length > 253) return null;
+  const stem = name.split(".")[0];
+  const short = stem.length <= 10;
+  const digits = /\d/.test(stem), dash = stem.includes("-");
+  return {name, stem, short, digits, dash, sector:detectSector(name,sectors),
+    registry:/^[^.]+\.(com|net)$/.test(name), checks:Number(short)+Number(!digits)+Number(!dash)};
+}
+function generateNames(value, extension, round = 0) {
+  const stem = value.trim().toLowerCase().split(".")[0].replace(/[ -]+/g,"");
+  if (!/^[a-z]{2,30}$/.test(stem) || !["com","net"].includes(extension)) return [];
+  const before = ["try","go","my","use","get","join","meet","hey","hello"];
+  const after = ["nest","link","flow","pilot","wave","base","port","path","bridge","loop","peak","rise","kit","lane","wise","spot","deck","grid"];
+  const names = [];
+  for (let i=round*3; i<round*3+3; i++) {
+    names.push(before[i]+stem, stem+after[2*i], stem+after[2*i+1]);
+  }
+  return [...new Set(names)].map(s => s+"."+extension);
+}
+async function registration(name) {
+  if (!nameReport(name,{})?.registry) return "unknown";
+  try {
+    const ext = name.split(".")[1];
+    const res = await fetch("https://rdap.verisign.com/"+ext+"/v1/domain/"+name,{
+      credentials:"omit", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(8000)
+    });
+    // Verisign returns an empty RDAP response for some missing domains.
+    if (res.status === 404 && /^application\/rdap\+json/i.test(res.headers.get("content-type") || "")) return "absent";
+    const record = await res.json();
+    if (res.status === 404 && record.errorCode === 404) return "absent";
+    if (res.ok && record.objectClassName === "domain" && record.ldhName?.toLowerCase() === name)
+      return "registered";
+  } catch {}
+  return "unknown";
+}
+
+function salePage(domain, language) {
+  const url = safeUrl(domain.purchase_url);
+  if (domain.status !== "available" || !domainPattern.test(domain.name) ||
+      !url?.startsWith("https://")) return "";
+  const host = new URL(url).hostname;
+  const arabic = language === "ar";
+  const name = esc(domain.name);
+  return `<!doctype html>
+<html lang="${arabic ? "ar" : "en"}" dir="${arabic ? "rtl" : "ltr"}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>${name} · ${arabic ? "دومين للبيع" : "Domain for sale"}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0,#33275d,transparent 62%),#090d21;color:#fff;font:17px/1.8 system-ui,sans-serif;padding:5vw}
+main{width:min(880px,100%);min-width:0;text-align:center;background:#151932ea;border:1px solid #44436c;padding:clamp(28px,7vw,82px) 6%;border-radius:32px;overflow-wrap:anywhere}
+h1{font-size:clamp(28px,6vw,66px);letter-spacing:-.035em;line-height:1.25;margin:24px 0}
+strong{color:#79e9d6}a{display:inline-block;color:white;background:#6847dc;border-radius:14px;text-decoration:none;font-weight:bold;padding:14px 30px;margin:16px 0}
+a:hover,a:focus{background:#7656ef;outline:2px solid #bca9ff}p,small{color:#c0cae9}small{display:block}
+</style></head><body><main>
+<strong>${arabic ? "دومين متاح للبيع" : "Domain for sale"}</strong>
+<h1 dir="ltr">${name}</h1>
+<p>${arabic ? "هل يناسب هذا الاسم مشروعك؟ اطّلع على تفاصيل الشراء في صفحة العرض." : "Could this be the name for your next project? Visit the listing to review purchase details."}</p>
+<a rel="noreferrer" href="${esc(url)}">${arabic ? "عرض تفاصيل الشراء" : "View purchase details"}</a>
+<small>${arabic ? "ستنتقل إلى" : "Continue to"} <bdi>${esc(host)}</bdi></small>
+</main></body></html>`;
+}
+
 function hasPaidAccess(access, now = Date.now()) {
   return ["monthly", "quarterly"].includes(access?.plan) &&
     Date.parse(access.ends_at) > now;
@@ -146,11 +224,11 @@ function cooldownSeconds(until, now = Date.now()) {
 }
 if (typeof module !== "undefined")
   module.exports = {
-    hasPaidAccess,
+    salePage, nameReport, generateNames, registration, hasPaidAccess,
     cooldownSeconds,
     activitySeries,
     detectSector,
-    rankLocal,
+    rankLocal, matchingWords, freshBatch,
     draftLanguage,
     offer,
     hasPrice,
@@ -159,6 +237,8 @@ if (typeof module !== "undefined")
     esc,
   };
 if (typeof document !== "undefined") {
+  const recoveryLink = new URLSearchParams(location.hash.slice(1)).get("type") === "recovery";
+  let recoveryRequested = false, recoveryUser = "";
   const expiredLink = [location.hash.slice(1), location.search].some(
     (part) => new URLSearchParams(part).get("error_code") === "otp_expired",
   );
@@ -178,7 +258,7 @@ if (typeof document !== "undefined") {
     timer,
     results = null,
     focusId = "",
-    sectors = {};
+    sectors = {}, markets = {};
   const blank = () => ({
     domains: [],
     leads: [],
@@ -216,6 +296,8 @@ if (typeof document !== "undefined") {
     login: ["تسجيل الدخول", "Sign in"],
     signup: ["إنشاء حساب", "Create account"],
     confirm: ["تأكيد البريد الإلكتروني", "Confirm email"],
+    forgot: ["استعادة كلمة المرور", "Reset password"],
+    recover: ["كلمة مرور جديدة", "New password"],
   };
   const label = (k) => (words[k] ? t(...words[k]) : esc(k));
   const paths = {
@@ -261,7 +343,7 @@ if (typeof document !== "undefined") {
     return `<header class="publicHeader"><div class="wrap row">${btn("landing", brand, "", "logo")}
     <nav>${[
       ["top", t("الرئيسية", "Home")],
-      ["features", t("المزايا", "Features")],
+      ["tools", t("أدوات مجانية", "Free tools")],
       ["how", t("كيف يعمل؟", "How it works")],
       ["pricing", t("الخطط", "Pricing")],
       ["faq", t("الأسئلة الشائعة", "FAQ")],
@@ -328,7 +410,7 @@ if (typeof document !== "undefined") {
   function publicFooter() {
     const quick = [
       ["top", t("الرئيسية", "Home")],
-      ["features", t("المزايا", "Features")],
+      ["tools", t("أدوات مجانية", "Free tools")],
       ["pricing", t("الأسعار", "Pricing")],
       ["faq", t("الأسئلة الشائعة", "FAQ")],
     ];
@@ -371,8 +453,8 @@ if (typeof document !== "undefined") {
       privacy: [
         t("نستخدم Supabase لتسجيل الدخول وحفظ بيانات حسابك ودوميناتك والعملاء والعروض والمتابعات. تُرسل رسائل تأكيد الحساب عبر Resend. يتذكّر المتصفح اللغة والمظهر على جهازك، وتُحفظ بيانات جلستك في علامة التبويب.",
           "We use Supabase for sign-in and storage of account details, domains, leads, drafts and follow-ups. Resend delivers confirmation emails. Your browser saves language and theme preferences and keeps session data in the current tab."),
-        t("عند موافقتك على البحث، يراجع الوكيل مصادر عامة ومواقع الشركات ويفحص نطاقات البريد عبر خدمات DNS. عند اختيار Gemini، يتلقى القطاع واللغة والنتائج العامة لترتيبها. قد تستخدم Google هذه البيانات لتحسين خدماتها.",
-          "With your consent, the agent searches public sources and company sites and checks email domains through DNS services. If you choose Gemini, it receives the sector, language and public results for ranking. Google may use this data to improve its services."),
+        t("فحص تسجيل الدومين الاختياري يرسل الاسم إلى Verisign. عند موافقتك على البحث، يراجع الوكيل مصادر عامة ومواقع الشركات ويفحص نطاقات البريد عبر خدمات DNS. عند اختيار Gemini، يتلقى القطاع واللغة والنتائج العامة لترتيبها. قد تستخدم Google هذه البيانات لتحسين خدماتها.",
+          "An optional registration check sends the chosen name to Verisign. With your consent, the agent searches public sources and company sites and checks email domains through DNS services. If you choose Gemini, it receives the sector, language and public results for ranking. Google may use this data to improve its services."),
         t("يعالج مساعد الإرسال العروض المعتمدة ويرسلها عبر Gmail للحساب المرتبط. للاستفسار عن بياناتك أو طلب تصحيحها أو حذفها، تواصل معنا عبر البريد أدناه.",
           "The delivery assistant processes approved messages and sends them through the linked Gmail account. To ask about your data or request a correction or deletion, contact us below."),
       ],
@@ -393,6 +475,46 @@ if (typeof document !== "undefined") {
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     dialog.showModal();
+  }
+  let labTab = "inspect", inspected = null, lookup = {}, ideas = [], ideaRound = 0, seed = "", suffix = "com";
+  function checkRegistration(name) {
+    const state = lookup[name];
+    if (state === "registered") return `<span class="registered">${t("مسجّل", "Registered")}</span>`;
+    if (state === "absent") return `<span class="matchEvidence">${t("لا سجلّ · تأكّد لدى المسجّل", "No record · confirm with registrar")}</span>`;
+    return btn("rdap", state ? t("تعذّر الفحص · أعد المحاولة","Unavailable · retry") : t("فحص التسجيل","Check registration"),name,"outline");
+  }
+  function reportPanel(r) {
+    return `<div class="labReport stack">
+      <div class="row"><strong dir="ltr">${esc(r.name)}</strong><span class="badge">${t("وضوح الاسم", "Clarity")} <bdi>${r.checks}/3</bdi></span></div>
+      <div class="flex signals"><span>${r.stem.length} ${t("حرفًا قبل النقطة","characters before the dot")}</span>
+      <span>${r.digits?t("يتضمن أرقامًا","Contains numbers"):t("بلا أرقام","No digits")}</span>
+      <span>${r.dash?t("يتضمن شرطة","Contains hyphen"):t("بلا شرطات","No hyphens")}</span></div>
+      <p>${r.sector ? t("قطاع مقترح للمشترين · ","Suggested buyer sector · ") + esc(t(sectors[r.sector],r.sector)) : t("جرّب تحديد القطاع يدويًا عند البحث عن مشترين.","Select a sector manually when searching for buyers.")}</p>
+      <div class="flex">${r.registry ? checkRegistration(r.name) : ""}${btn("labIdeas", t("اقترح بدائل","Suggest alternatives"),r.stem,"link")}</div>
+    </div>`;
+  }
+  function labContent() {
+    const inspect = labTab === "inspect";
+    const sample = nameReport("SolarNest.com", sectors);
+    return `<div class="labGrid"><div class="stack">
+      <div class="flex labTabs">${["inspect","generate"].map((tab,i) => btn("labTab", i?t("مولّد الأسماء","Name generator"):t("تحليل الدومين","Domain analysis"),tab,tab===labTab?"primary":"outline")).join("")}</div>
+      ${inspect ? `<form class="stack" id="inspect">${input("domain",t("اكتب اسم الدومين","Enter a domain"), inspected?.name || "", "text", 'required autocomplete="off" autocapitalize="none" placeholder="SolarNest.com" maxlength="253"')}${submit(t("حلّل الاسم","Analyze name"))}</form>
+        <small>${t("نقطة لكل ميزة من ثلاث، طول لا يتجاوز ١٠ أحرف قبل النقطة، وغياب الأرقام، وغياب الشرطات. المؤشر لا يقدّر سعر البيع.","One point each for ten characters or fewer before the dot, no numbers and no hyphens. This checklist does not estimate a sale price.")}</small>`
+      : `<form class="stack" id="generate"><div class="flex">${input("seed",t("كلمة إنجليزية","English keyword"),seed,"text",'required autocomplete="off" maxlength="30" placeholder="solar"')}${choose("ext",t("الامتداد","Extension"),[["com",".com"],["net",".net"]],suffix)}</div>${submit(ideas.length?t("بدائل أخرى","More ideas"):t("ولّد أسماء","Generate names"))}</form>
+      <small>${t("نضيف مقاطع إلى كلمتك لتوليد اقتراحات. تحقّق من التسجيل والعلامة التجارية قبل الشراء.","We combine your keyword with short prefixes and suffixes. Check registration and trademarks before buying.")}</small>`}
+      <small>${t("التحليل والتوليد على جهازك. عند الضغط على فحص التسجيل فقط نرسل الاسم المختار إلى سجل Verisign لامتدادي ‎.com و‎.net. غياب السجل لا يضمن إمكانية الشراء.","Analysis and generation run on your device. Only a registration check sends the selected .com or .net name to Verisign. A missing record does not guarantee availability.")}</small>
+    </div><div class="labOutput" aria-live="polite">
+      ${inspect ? (!inspected ? `<small>${t("مثال توضيحي","Example")}</small>`:"")+reportPanel(inspected || sample)
+      : `<small>${ideas.length ? t("اقتراحاتك","Your ideas") : t("أمثلة لكلمة solar","Examples for solar")}</small>${(ideas.length?ideas:generateNames("solar","com").slice(0,3)).map(n=>`<div class="row idea"><bdi>${esc(n)}</bdi>${checkRegistration(n)}</div>`).join("")}`}
+    </div></div>`;
+  }
+  function lab() {
+    return `<div id="tools" class="${user?"":"wrap "}lab">
+      <div class="flex labTitle"><i>${icon("research")}</i><h2>${t("أدوات الدومينات المجانية","Free domain tools")}</h2></div>
+      <div id="labContent">${labContent()}</div></div>`;
+  }
+  function showLab() {
+    root.querySelector("#labContent").innerHTML = labContent();
   }
   function landing() {
     const features = [
@@ -486,8 +608,8 @@ if (typeof document !== "undefined") {
       [
         t("كم مرة أستطيع البحث؟", "How often can I search?"),
         t(
-          "لكل حساب ١٢ عملية بحث يوميًا. عند تعذّر استخدام Gemini، يعرض الوكيل نتائج المصادر العامة بترتيب محلي.",
-          "Each account has 12 searches per day. If Gemini is unavailable, the agent ranks public results locally.",
+          "لكل حساب ١٢ عملية بحث يوميًا. تُحسب كل دفعة بحثًا واحدًا. عند تعذّر استخدام Gemini، يعرض الوكيل نتائج المصادر العامة بترتيب محلي.",
+          "Each account has 12 searches per day. Each batch uses one search. If Gemini is unavailable, the agent ranks public results locally.",
         ),
       ],
     ];
@@ -497,10 +619,11 @@ if (typeof document !== "undefined") {
        <div class="copy"><span class="eyebrow">${icon("research")}${t("وكيل تسويق مدعوم بـ Gemini", "Marketing agent powered by Gemini")}</span>
        <h1>${t("سوّق دوميناتك", "Market domains")}<br><em>${t("بالذكاء الاصطناعي", "with AI")}</em></h1>
        <p>${t("اكتشف المشترين المحتملين، وجهّز عروضًا مخصّصة، وتابع مفاوضاتك من مكان واحد.", "Discover potential buyers, craft personalized offers and track every negotiation in one place.")}</p>
-       <div class="flex heroActions">${btn("mode", t("ابدأ مجانًا", "Start for free") + icon("arrow"), "signup", "primary")}${btn("jump", t("كيف يعمل؟", "How it works"), "how", "outline", "play")}</div>
+       <div class="flex heroActions">${btn("mode", t("ابدأ مجانًا", "Start for free") + icon("arrow"), "signup", "primary")}${btn("jump", t("جرّب أدوات الدومينات", "Try domain tools"), "tools", "outline", "research")}</div>
        ${btn("jump", t("تسويق أول دومين مجاني · عرض الخطط", "Market your first domain free · View plans"), "pricing", "link pricingJump")}
        </div>${globe()}</div></div>
        <div class="wrap features" id="features">${features.map(([ico, title, txt], i) => `<article class="feature tone${i}"><i>${icon(ico)}</i><div><h3>${title}</h3><p>${txt}</p></div></article>`).join("")}</div>
+       ${lab()}
        <div class="wrap how" id="how"><div><h2>${t("كيف يعمل Brainixy؟", "How Brainixy works")}</h2>
        <div class="steps">${steps.map(([title, desc], i) => `<button data-action="tour" data-id="${i}" aria-pressed="${tour === i}"><span>0${i + 1}</span><span>${title}${tour === i ? `<small>${desc}</small>` : ""}</span></button>`).join("")}</div></div>
        <div class="example"><div class="sample"><div class="row"><b>${icon(step[2])}${step[0]}</b><small>${t("مثال توضيحي", "Example")}</small></div>
@@ -560,7 +683,7 @@ if (typeof document !== "undefined") {
     const button = root.querySelector(
       mode === "signup"
         ? "#auth button.primary"
-        : "#confirmEmail button.primary",
+        : "#confirmEmail button.primary, #forgot button.primary",
     );
     if (!button) return;
     const seconds = cooldownSeconds(
@@ -574,6 +697,7 @@ if (typeof document !== "undefined") {
     else
       button.textContent = seconds
         ? t("إعادة الإرسال بعد " + seconds + " ث", "Resend in " + seconds + "s")
+        : mode === "forgot" ? t("أرسل رابط الاستعادة","Send reset link")
         : t("إعادة إرسال رابط التأكيد", "Resend confirmation link");
     if (seconds) cooldownTimer = setTimeout(updateCooldown, 1000);
   }
@@ -613,14 +737,31 @@ if (typeof document !== "undefined") {
       <div class="row">${btn("mode", label("login"), "login", "link")}${btn("mode", label("signup"), "signup", "link")}</div>
       </section>${globe()}</main>${publicFooter()}</div>`;
   }
+  function recovery() {
+    const updating = mode === "recover";
+    const attrs = 'required minlength="8" maxlength="128" autocomplete="new-password"';
+    return `<div class="public auth">${updating ? "" : publicHeader()}<main class="wrap columns">
+      <section class="login stack"><h1>${label(mode)}</h1>
+      ${updating ? `<p>${t("اختر كلمة مرور من ٨ أحرف على الأقل لهذا الحساب","Choose at least 8 characters for this account")} <bdi>${esc(authEmail)}</bdi></p>
+        <form id="recover" class="stack">
+        ${input("password", label("recover"), "", "password", attrs)}
+        ${input("repeat", t("تأكيد كلمة المرور","Confirm new password"), "", "password",attrs)}
+        ${authAlert}${submit(t("حفظ كلمة المرور","Save password"))}</form>
+        ${btn("exit",t("إلغاء وتسجيل الخروج","Cancel and sign out"),"","link")}`
+      : `<p role="status">${recoveryRequested ? t("إذا كان البريد مسجلًا، سيصلك رابط الاستعادة. افتحه لتعيين كلمة مرور جديدة.","If this address is registered, check your inbox for a password reset link.") : t("أدخل بريد حسابك لتصلك تعليمات الاستعادة.","Enter your account email to receive a reset link.")}</p>
+        <form id="forgot" class="stack">${authEmailField()}${authAlert}${submit(t("أرسل رابط الاستعادة","Send reset link"))}</form>
+        ${btn("mode",label("login"),"login","link")}`}
+      </section>${globe()}</main>${updating ? "" : publicFooter()}</div>`;
+  }
   function login() {
+    if (mode === "forgot" || mode === "recover") return recovery();
     if (mode === "confirm") return confirmation();
     const signup = mode === "signup";
     return `<div class="public auth">${publicHeader()}<main class="wrap columns">
     <section class="login stack">${btn("landing", t("الرئيسية", "Home"), "", "link", "back")}
     <div><h1>${signup ? t("أنشئ حسابك", "Create your account") : t("مرحبًا بعودتك", "Welcome back")}</h1><p>${signup ? t("أكّد بريدك الإلكتروني للبدء.", "Confirm your email address to get started.") : t("سجّل الدخول لإدارة محفظة الدومينات.", "Sign in to manage your domain portfolio.")}</p></div>
  <div class="tabs">${["login", "signup"].map((k) => btn("mode", label(k), k, mode === k ? "on" : "")).join("")}</div>
- <form id="auth" class="stack">${authEmailField()}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${authAlert}${submit(label(mode))}${signup ? "" : btn("mode", t("ما وصلك رابط التأكيد؟", "Missing your confirmation email?"), "confirm", "link")}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></section>${globe()}</main>${publicFooter()}</div>`;
+ <form id="auth" class="stack">${authEmailField()}${input("password", signup ? t("كلمة المرور · ٨ أحرف على الأقل", "Password · 8 characters minimum") : t("كلمة المرور", "Password"), "", "password", signup ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"')}${authAlert}${submit(label(mode))}${signup ? "" : btn("mode", t("نسيت كلمة المرور؟","Forgot password?"), "forgot", "link") + btn("mode", t("ما وصلك رابط التأكيد؟", "Missing your confirmation email?"), "confirm", "link")}<small>${t("تنتهي جلستك عند إغلاق علامة التبويب.", "Your session ends when you close this tab.")}</small></form></section>${globe()}</main>${publicFooter()}</div>`;
   }
 
   function active() {
@@ -735,13 +876,26 @@ if (typeof document !== "undefined") {
       ? `<section class="stack">${planSummary()}<p>${t("اختر دومينًا متاحًا ضمن خطتك من المحفظة.", "Choose an available domain covered by your plan.")}</p>${btn("go", label("domains"), "domains")}</section>`
       : `<section>${empty("domains", t("أضف دومينًا متاحًا أولًا", "Add an available domain first"))}${btn("go", label("domains"), "domains")}</section>`;
   function domainCard(d, i) {
-    const leads = data.leads.filter((l) => l.domain_name === d.name).length;
-    const offers = data.offers.filter((o) => o.domain_name === d.name).length;
+    const contacts = data.leads.filter(l => l.domain_name === d.name);
+    const messages = data.offers.filter(o => o.domain_name === d.name);
+    const leads = contacts.length, offers = messages.length;
+    const reached = new Set(messages.filter(o => o.status === "recorded").map(o => o.lead_id));
+    const progress = [
+      [t("بريد محفوظ", "Email saved"), contacts.filter(l=>l.contact_email).length],
+      [t("تواصل مسجّل", "Contact logged"), reached.size],
+      [t("قيد التفاوض", "Negotiating"), contacts.filter(l=>l.status==="negotiating").length],
+      [t("صفقات ناجحة", "Won"), contacts.filter(l=>l.status==="won").length],
+    ];
     return `<section class="domainCard tone${i % 4} stack" data-search="${esc(d.name)}">
       <div class="row"><i>${icon("domains")}</i>${badge(d.status)}</div>
       <h3 dir="ltr">${esc(d.name)}</h3>
       <div class="row">${["leads", "offers"].map((k, n) => btn("related", label(k) + " <strong>" + (n ? offers : leads) + "</strong>", k + "|" + d.name, "link")).join("")}</div>
+      <div class="domainProgress">${progress.map(([name,n])=>`<span>${name}<strong>${n}</strong></span>`).join("")}</div>
       ${link(d.purchase_url, t("رابط الشراء", "Purchase URL"))}
+      ${d.status === "available" && allowed(d.name) ? `<details class="saleTools"><summary>${t("صفحة بيع مستقلة","Standalone sales page")}</summary>
+        ${safeUrl(d.purchase_url)?.startsWith("https://") ? `<small>${t("ملف HTML يتضمن الدومين ورابط الشراء. تأكّد أن الرابط عام قبل نشر الملف بنفسك. لن ننشره تلقائيًا.","The HTML file includes your name listing and purchase URL. Verify the link is public before hosting the file yourself.")}</small>
+        <div class="flex">${btn("saleAr","تنزيل بالعربية",d.id)}${btn("saleEn","Download in English",d.id)}</div>`
+        : `<small>${t("أضف رابط شراء عامًا يبدأ بـ https:// من تعديل لتتمكن من تنزيل الصفحة.","Edit the domain and add a public HTTPS purchase URL to enable page downloads.")}</small>`}</details>` : ""}
       ${["available", "reserved"].includes(d.status) ? !allowed(d.name) ? btn("plans", t("تسويق هذا الدومين يتطلب اشتراكًا", "Subscription needed to market this domain"), "", "outline") : btn("market", t("سوّق الدومين", "Market domain"), d.name, "outline", "research") : ""}
       <details><summary>${t("تعديل", "Edit")}</summary><form class="stack" data-domain="${d.id}">${status(["available", "reserved", "sold", "archived"], d.status)}${purchase(d)}${submit()}</form></details>
     </section>`;
@@ -756,15 +910,18 @@ if (typeof document !== "undefined") {
     );
   function domains() {
     return `${planSummary()}<section class="stack"><h3>${t("إضافة دومين", "Add domain")}</h3>${!paid() ? `<small>${access?.free_domain ? t("يمكنك حفظ دومينات أخرى. تسويقها يحتاج اشتراكًا، والدفع غير متاح حاليًا.", "You can save more domains. Marketing them needs a subscription. Checkout is not yet available.") : t("تأكّد من الاسم، فالتسويق المجاني يبقى مع أول دومين حتى بعد أرشفته.", "Check the spelling. Free marketing stays with your first domain even after archival.")}</small>` : ""}<form id="domain" class="inlineFields">${input("name", t("اسم الدومين", "Domain name"), "", "text", 'required maxlength="253" placeholder="example.com"')}${purchase()}${submit(t("إضافة", "Add"))}</form></section>
+    <details class="portfolioLab"><summary>${t("تحليل الدومين وتوليد أسماء","Analyze and generate domain names")}</summary>${lab()}</details>
     ${data.domains.length ? filtered('<div class="portfolio">' + data.domains.map(domainCard).join("") + "</div>") : empty("domains", t("ستجد دوميناتك هنا بعد إضافتها", "Add a domain to see it here"))}`;
   }
   let selectedDomain = "",
     selectedSector = "",
+    market = "",
     chat = [],
     consent = false,
     useAI = false;
   function pickDomain(name) {
     selectedDomain = name;
+    market = "";
     selectedSector = detectSector(name, sectors);
     chat = [];
     results = null;
@@ -820,7 +977,17 @@ if (typeof document !== "undefined") {
       ? btn("prepareDrafts", t("جهّز العروض الجديدة", "Prepare new drafts") + " (" + drafts.length + ")", "", "primary") : "";
     const review = delivery.enabled && !prepare && reviewable(results.domain).length
       ? btn("reviewGroup", t("مراجعة الإرسال التلقائي", "Review automatic sending"), results.domain, "outline") : "";
-    return `<div class="flex researchTools">${filter}${prepare}${review}</div>`;
+    const { batches, current } = results;
+    const tabs = batches.map((rows, i) => btn("batch", t("دفعة ", "Batch ") + (i+1) + " · " + rows.items.length, i, current === i ? "primary" : "")).join("");
+    const next = batches.at(-1).hasMore && batches.length < 4
+      ? btn("moreCompanies",t("ابحث عن المزيد · بحث واحد","Find more · 1 search"),"","outline","add") : "";
+    const unsaved = results.items.filter(r => !matchedLead(r)).length;
+    const hideSaved = unsaved < results.items.length
+      ? btn("filterFresh", results.onlyNew ? t("إظهار المحفوظة","Include saved") : t("غير المحفوظة فقط","Unsaved only") + " (" + unsaved + ")") : "";
+    return `<div class="stack researchTools"><div class="flex">${tabs}${next}</div>
+      <small>${t("الترشيحات الفريدة في البحث الحالي","Unique candidates in this search")} · ${batches.reduce((n, b) => n + b.items.length, 0)}
+      ${t(" · التجهيز يخص الدفعة المعروضة فقط"," · Drafts apply to this batch only")}</small>
+      <div class="flex">${filter}${hideSaved}${prepare}${review}</div></div>`;
   }
   function reviewable(domain) {
     if (!delivery.enabled) return [];
@@ -909,6 +1076,11 @@ if (typeof document !== "undefined") {
     const email = r.contact?.state === "mx" && r.contact.email;
     if (results.onlyEmail && !email) return "";
     const existing = matchedLead(r);
+    if (existing && results.onlyNew) return "";
+    const words = matchingWords(r, results.domain);
+    const evidence = words.length
+      ? t("كلمات مشتركة مع الاسم أو الوصف أو الاستخدام المقترح", "Shared with the name, description or suggested use") + " · " + words.join(" · ")
+      : t("ترشيح بالقطاع فقط", "Sector suggestion only");
     const draft = existing && data.offers.find((o) =>
       o.lead_id === existing.id && o.status === "draft" && existing.domain_name === results.domain);
     const action = draft
@@ -917,7 +1089,7 @@ if (typeof document !== "undefined") {
         ? btn("lead", t("محفوظ", "Saved"), existing.id)
         : btn("addLead", email ? t("حفظ مع البريد", "Save with email") : t("حفظ دون بريد", "Save without email"), i);
     return item(r.company, esc(r.detail) + " · " + link(r.url, r.source) +
-      "<br>" + esc(r.fit) + contactInfo(r), action);
+      '<br><span class="matchEvidence">' + esc(evidence) + "</span><br>" + esc(r.fit) + contactInfo(r), action);
   }
   function research() {
     if (!active().length) return needDomain();
@@ -931,6 +1103,8 @@ if (typeof document !== "undefined") {
     return `<section class="stack agent"><div class="row"><h3 class="flex"><i>${icon("research")}</i>${t("وكيل Brainixy", "Brainixy agent")}</h3>${btn("clearChat", t("محادثة جديدة", "New chat"), "", "link", "add")}</div>
     <form id="research" class="stack">
     <div class="fields">${domainSelect(selectedDomain)}${choose("term", t("القطاع", "Sector"), [["", t("اختر قطاعًا", "Choose a sector")], ...Object.entries(sectors).map(([en, ar]) => [en, t(ar, en)])], selectedSector).replace(" required", "")}</div>
+    <div class="fields">${choose("market", t("السوق المستهدف", "Target market"), [["", t("كل الأسواق", "All markets")], ...Object.entries(markets).map(([code,[en,ar]]) => [code,t(ar,en)])],market).replace(" required","")}
+    <small class="marketHint">${t("السوق يوجّه البحث. تحقّق من موقع الشركة في المصدر. كل دفعة تضم حتى ٣٠ ترشيحًا، وبحد أقصى ٤ دفعات حسب التوفّر.", "Market guides the search. Confirm location at the source. Up to four batches of 30 candidates, subject to availability.")}</small></div>
     <div role="log" class="thread">
     <div class="reply">${intro} <bdi>${esc(selectedDomain)}</bdi>
     <div>${t("اختر القطاع من القائمة أو اذكره في رسالتك.", "Select a sector or mention it in your message.")}</div></div>
@@ -940,12 +1114,12 @@ if (typeof document !== "undefined") {
         ? `<div class="matches"><b>${esc(results.domain)} · ${esc(t(sectors[results.term], results.term))}</b><div class="subtle">${results.engine === "gemini" ? t("ترتيب بمساعدة Gemini · البريد المنشور أولًا", "Gemini-assisted ranking · public contacts first") : t("ترتيب محلي حسب كلمات الدومين، بدون Gemini", "Locally ranked by domain keywords, without Gemini")}</div>
     <small>${t("سجل MX يبيّن أن النطاق مهيّأ للبريد. راجع المصدر، فالفحص لا يثبت وجود الصندوق أو اهتمام الشركة.", "MX shows mail routing for a domain. Check the source. The mailbox and buying interest remain unconfirmed.")}</small>
     ${researchTools()}
-    ${results.items.map(resultCard).join("") || empty("research", t("لم نجد نتائج. جرّب قطاعًا آخر.", "No results. Try another sector."))}</div>`
+    ${results.items.map(resultCard).join("") || empty("research", t("لا توجد نتائج مطابقة. غيّر الفلتر أو القطاع.", "No matches. Change the filter or sector."))}</div>`
         : ""
     }
     </div>
     <div class="flex prompts">${[t("سوّق لي هذا الدومين", "Market this domain"), t("اقترح قطاعًا", "Suggest a sector"), t("ملخص الدومين", "Domain summary"), t("جهّز عرضًا", "Prepare a draft")].map((x) => btn("prompt", x, x)).join("")}</div>
-    <label class="check"><input type="checkbox" name="consent" ${consent ? "checked" : ""}>${t("أوافق على البحث بالقطاع في المصادر العامة ومواقع الشركات وفحص سجلات البريد.", "Search public sources by sector, check company sites and verify mail routing.")}</label>
+    <label class="check"><input type="checkbox" name="consent" ${consent ? "checked" : ""}>${t("أوافق على البحث بالقطاع والسوق في المصادر العامة ومواقع الشركات وفحص سجلات البريد.", "Search public sources by sector and market, check company sites and verify mail routing.")}</label>
     <label class="check"><input type="checkbox" name="ai" ${useAI ? "checked" : ""}>${t("استخدم Gemini لترتيب النتائج العامة. قد تستخدم Google المدخلات لتحسين خدماتها.", "Rank public results with Gemini. Google may use inputs to improve its services.")}</label>
     <div class="composer"><input name="prompt" autocomplete="off" maxlength="350" dir="auto" aria-label="${t("رسالتك", "Message")}" placeholder="${t("مثال، ابحث عن شركات الطاقة الشمسية", "Try finding solar energy companies")}"><button class="primary" aria-label="${t("إرسال للوكيل", "Ask agent")}">${icon("send")}</button></div>
     <small>${t("١٢ عملية بحث يوميًا. نص المحادثة واسم الدومين لا يُرسلان، وتختفي المحادثة عند تغيير الدومين أو تحديث الصفحة.", "12 searches daily. Your message and domain stay local. Switching domains or reloading clears chat.")}</small>
@@ -960,7 +1134,7 @@ if (typeof document !== "undefined") {
       ?.scrollIntoView({ block: "nearest" });
   }
   async function askAgent(f) {
-    const prompt = f.prompt || t("سوّق لي هذا الدومين", "Market this domain");
+    const prompt = f.more ? t("ابحث عن شركات إضافية","Find more companies") : f.prompt || t("سوّق لي هذا الدومين", "Market this domain");
     const request = prompt
       .toLowerCase()
       .replace(/[\u064B-\u065F]/g, "")
@@ -992,6 +1166,7 @@ if (typeof document !== "undefined") {
             "No clear match in the name. Choose the closest use case from the sector menu.",
           ),
         );
+      if (selectedSector !== sector) results = null;
       selectedSector = sector;
       return respond(
         t(
@@ -1065,7 +1240,10 @@ if (typeof document !== "undefined") {
       named ? request.replace(named, "") : request,
       sectors,
     );
-    if (mentioned) selectedSector = mentioned;
+    if (mentioned && mentioned !== selectedSector) {
+      selectedSector = mentioned;
+      results = null;
+    }
     if (
       !mentioned &&
       !/سوق|ابحث|بحث|شركات|مشتر|عملاء|تسويق|ايميل|بريد|email|contact|market|search|buyer|lead|find|research/.test(
@@ -1093,7 +1271,10 @@ if (typeof document !== "undefined") {
         ),
       );
     const term = selectedSector;
-    results = null;
+    const previous = f.more && results?.domain === name && results.term === term && results.market === market ? results.batches : [];
+    const batch = previous.length;
+    if (batch >= 4 || (f.more && !batch)) return;
+    if (!batch) results = null;
     root.querySelector(".matches")?.remove();
     const thread = root.querySelector(".thread");
     thread.setAttribute("aria-busy", "true");
@@ -1109,7 +1290,7 @@ if (typeof document !== "undefined") {
     try {
       thread.lastElementChild.scrollIntoView({ block: "nearest" });
       const { data: answer, error } = await db.functions.invoke("prospects", {
-        body: { term, lang: writingLanguage(), consent: true, ai: useAI, contacts: true,
+        body: { term, batch, market, lang: writingLanguage(), consent: true, ai: useAI, contacts: true,
           domainId: data.domains.find((d) => d.name === name)?.id },
       });
       if (error?.context?.status === 403) {
@@ -1125,16 +1306,33 @@ if (typeof document !== "undefined") {
                 "Research unavailable. Sign in again or retry later.",
               ),
         );
-      if (answer.engine !== "gemini") {
-        answer.items = rankLocal(answer.items, name);
-        if (writingLanguage() === "ar")
-          for (const r of answer.items)
-            r.fit = "قد يصلح الاسم لصفحة مخصصة لمجال " + sectors[term] + ".";
+      if (answer.batch !== undefined && answer.batch !== batch) throw Error("batch");
+      answer.items = freshBatch(previous.flatMap(b => b.items), rankLocal(answer.items, name));
+      // Keep specific uses from the directory or AI. Improve generic fallback
+      // copy locally with a possible use indicated by the domain itself.
+      const uses = [
+        ["wallet", "a digital wallet demo", "عرض لمحفظة رقمية"],
+        ["link", "a guide to sharing links with customers", "دليل لمشاركة الروابط مع العملاء"],
+        ["shop", "a storefront for a new collection", "متجر لمجموعة جديدة"],
+        ["learn", "a learning hub for new customers", "مركز تعلّم للعملاء الجدد"],
+        ["cloud", "a showcase of cloud services", "صفحة تعرض الخدمات السحابية"],
+        ["pay", "a guide to digital payments", "دليل للمدفوعات الرقمية"],
+        ["solar", "a solar project showcase", "صفحة لمشاريع الطاقة الشمسية"],
+      ];
+      for (const r of answer.items) {
+        const ar = writingLanguage() === "ar";
+        const fallback = r.fit?.startsWith("The name could be used for a dedicated ") ||
+          r.fit?.startsWith("قد يصلح الاسم لصفحة مخصصة لمجال ");
+        if (!fallback) continue;
+        const idea = uses.find(([keyword]) => name.split(".")[0].includes(keyword) &&
+          (r.company+" "+r.detail+" "+term).toLowerCase().includes(keyword));
+        r.fit = ar ? "قد يناسب الاسم " + (idea?.[2] || "صفحة مخصصة لمجال " + sectors[term]) + "."
+          : "One possible use for the name is " + (idea?.[1] || "a dedicated " + term + " page") + ".";
       }
       const hasContact = (r) => Number(r.contact?.state === "mx" && !!r.contact.email);
       answer.items.sort((a, b) => hasContact(b) - hasContact(a));
       const count = answer.items.filter(hasContact).length;
-      results = { ...answer, term, domain: name };
+      results = { ...answer, batches: [...previous, answer], current: batch, term, market, domain: name };
       respond(
         t(
           "عدد الترشيحات في قطاع " +
@@ -1449,8 +1647,48 @@ if (typeof document !== "undefined") {
   }
   async function handleForm(form) {
     const f = Object.fromEntries(new FormData(form));
-    for (const k in f) if (k !== "password") f[k] = f[k].trim();
+    for (const k in f) if (!["password","repeat"].includes(k)) f[k] = f[k].trim();
+    if (form.id === "forgot" && mode === "forgot") {
+      if (cooldownSeconds(Number(sessionStorage.getItem(cooldownKey)))) return;
+      authEmail = f.email;
+      await query(db.auth.resetPasswordForEmail(authEmail,{redirectTo:location.origin + "/"}));
+      startCooldown();
+      recoveryRequested = true;
+      render();
+      return;
+    }
+    if (form.id === "recover" && mode === "recover" && recoveryUser) {
+      if (f.password !== f.repeat) fail(t("كلمتا المرور غير متطابقتين.","Passwords do not match."));
+      const verified = (await query(db.auth.getUser())).user;
+      if (verified.id !== recoveryUser) fail(t("تغيّر الحساب. اطلب رابطًا جديدًا.","Account changed. Request a fresh link."));
+      await query(db.auth.updateUser({password:f.password}));
+      form.reset();
+      await query(db.auth.signOut({scope:"local"}));
+      reset();
+      mode = "login";
+      render();
+      message(t("تم الحفظ. سجّل الدخول بكلمة المرور الجديدة.","Password saved. Sign in with your new password."));
+      return;
+    }
     const a = form.dataset;
+    if (form.id === "inspect") {
+      const report = nameReport(f.domain, sectors);
+      if (!report) fail(t("اكتب دومينًا صحيحًا مثل solarnest.com","Enter a valid domain like solarnest.com"));
+      inspected = report;
+      showLab();
+      return;
+    }
+    if (form.id === "generate") {
+      const next = ideas.length && seed === f.seed && suffix === f.ext ? (ideaRound+1)%3 : 0;
+      const list = generateNames(f.seed, f.ext, next);
+      if (!list.length) fail(t("اكتب كلمة إنجليزية من حرفين إلى ٣٠ حرفًا.","Use a keyword of 2 to 30 English letters."));
+      seed = f.seed;
+      suffix = f.ext;
+      ideas = list;
+      ideaRound = next;
+      showLab();
+      return;
+    }
     if (form.id === "confirmEmail") {
       if (cooldownSeconds(Number(sessionStorage.getItem(cooldownKey)))) return;
       authEmail = f.email;
@@ -1536,6 +1774,13 @@ if (typeof document !== "undefined") {
     if (form.id === "research") return askAgent(f);
   }
   function reset() {
+    recoveryUser = "";
+    recoveryRequested = false;
+    authEmail = "";
+    inspected = null;
+    lookup = {};
+    ideas = [];
+    seed = "";
     chat = [];
     selectedSector = "";
     selectedDomain = "";
@@ -1554,6 +1799,35 @@ if (typeof document !== "undefined") {
   }
   async function action(b) {
     const { action: k, id } = b.dataset;
+    if (k === "saleAr" || k === "saleEn") {
+      const domain = active().find(d => d.id === id);
+      const language = k === "saleAr" ? "ar" : "en";
+      const html = domain && salePage(domain,language);
+      if (!html) fail(t("تحقّق من الدومين ورابط الشراء.","Check the domain and purchase URL."));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"}));
+      a.download = domain.name + "-" + language + ".html";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      return;
+    }
+    if (k === "labTab" || k === "labIdeas") {
+      labTab = k === "labIdeas" ? "generate" : id;
+      if (k === "labIdeas") {
+        seed = id.replace(/[^a-z]/g,"").slice(0,30);
+        suffix = inspected?.name.endsWith(".net") ? "net" : "com";
+        ideaRound = 0;
+        ideas = generateNames(seed, suffix);
+      }
+      showLab();
+      return;
+    }
+    if (k === "rdap") {
+      b.textContent = t("جارٍ الفحص…","Checking…");
+      lookup[id] = await registration(id);
+      b.outerHTML = checkRegistration(id);
+      return;
+    }
     if (k === "policy") return showPolicy(id);
     if (k === "closePolicy") return b.closest("dialog").close();
     if (k === "plans") return showPlans();
@@ -1647,6 +1921,7 @@ if (typeof document !== "undefined") {
     if (k === "mode") {
       authEmail = root.querySelector(".login [name=email]")?.value.trim() || "";
       confirmationState = "ready";
+      recoveryRequested = false;
       mode = id;
       render();
       window.scrollTo(0, 0);
@@ -1661,8 +1936,15 @@ if (typeof document !== "undefined") {
       offerTab = "all";
       go("offers", id);
     }
-    if (k === "filterContacts" && results) {
-      results.onlyEmail = !results.onlyEmail;
+    if (k === "moreCompanies" && results) {
+      if (!consent) fail(t("فعّل الموافقة على البحث أولًا.", "Enable public research first."));
+      return askAgent({more:true});
+    }
+    if (["batch","filterFresh","filterContacts"].includes(k) && results) {
+      if (k === "batch") {
+        Object.assign(results, results.batches[Number(id)], {current:Number(id), onlyEmail:false, onlyNew:false});
+      } else if (k === "filterFresh") results.onlyNew = !results.onlyNew;
+      else results.onlyEmail = !results.onlyEmail;
       render();
       root.querySelector(".researchTools")?.scrollIntoView({block:"nearest"});
       return;
@@ -1899,6 +2181,11 @@ if (typeof document !== "undefined") {
       pickDomain(el.value);
       render();
     }
+    if (el.name === "market") {
+      market = el.value;
+      results = null;
+      root.querySelector(".matches")?.remove();
+    }
     if (el.name === "term") {
       selectedSector = el.value;
       if (results && results.term !== selectedSector) {
@@ -1931,22 +2218,37 @@ if (typeof document !== "undefined") {
   root.addEventListener("input", (e) => {
     if (e.target.name === "filter") filterRows(e.target.value);
   });
-  db.auth.onAuthStateChange((event) => {
+  db.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY" && session?.user) {
+      recoveryUser = session.user.id;
+      authEmail = session.user.email;
+      user = null;
+      mode = "recover";
+      render();
+    }
     if (event === "SIGNED_OUT") reset();
   });
   document.documentElement.dataset.theme =
     localStorage.getItem("brainixy-theme") === "light" ? "light" : "dark";
   run(async () => {
-    sectors = await fetch("supabase/functions/prospects/sectors.json")
-      .then((r) => r.json())
-      .catch(() => ({}));
+    [sectors, markets] = await Promise.all(["sectors", "markets"].map(file =>
+      fetch("supabase/functions/prospects/" + file + ".json").then(r => r.json()).catch(() => ({}))));
     const { session } = await query(db.auth.getSession());
     if (!session) {
+      if (recoveryLink) mode = "forgot";
       render();
       return;
     }
     try {
-      user = (await query(db.auth.getUser())).user;
+      const verified = (await query(db.auth.getUser())).user;
+      if (recoveryUser) {
+        recoveryUser = verified.id;
+        authEmail = verified.email;
+        mode = "recover";
+        render();
+        return;
+      }
+      user = verified;
       await refresh();
     } catch (e) {
       reset();

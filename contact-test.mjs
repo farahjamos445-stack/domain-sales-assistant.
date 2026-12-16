@@ -62,3 +62,55 @@ try {
   assert.ok(!visited.includes(site.hostname));
 } finally { globalThis.fetch=original; }
 console.log("Public email extraction, source restrictions, deduplication and MX checks passed");
+assert.equal(contact("marketing@examplebrand.com").email,"marketing@examplebrand.com");
+const {registration} = (await import("./app.js")).default;
+try {
+  globalThis.fetch=async url => {
+    if (url.includes("wikipedia")) {
+      const q = new URL(url).searchParams;
+      assert.equal(q.get("gsrlimit"),"240");
+      return Response.json({query:{pages:Array.from({length:138},(_,i)=>({
+        index:i,pageid:i,title:"Firm "+i,description:"Technology company",
+      }))}});
+    }
+    if (url.includes("gleif")) return Response.json({data:[]});
+    throw Error("unexpected provider");
+  };
+  const pages = [];
+  for (let batch=0;batch<4;batch++) {
+    const r=await search({term:"Technology",lang:"en",batch});
+    assert.equal(r.hasMore,batch<3);
+    assert.equal(r.items.length,30);
+    pages.push(...r.items.map(i=>i.company));
+  }
+  assert.equal(new Set(pages).size,120);
+  const active = (country, name) => ({id:"A".repeat(20),attributes:{entity:{
+    status:"ACTIVE",legalName:{name},legalAddress:{country}
+  }}});
+  globalThis.fetch=async url=>{
+    const q=new URL(url).searchParams;
+    if (url.includes("wikipedia")) {
+      assert.equal(q.get("gsrsearch"),"Technology company Jordan");
+      return Response.json({});
+    }
+    assert.equal(q.get("filter[entity.legalAddress.country]"),"JO");
+    return Response.json({data:[active("JO","Amman"),active("US","Boston")]});
+  };
+  const regional=await search({term:"Technology",lang:"en",market:"JO",country:"Jordan"});
+  assert.deepEqual(regional.items.map(i=>i.company),["Amman"]);
+  let calls=0;
+  globalThis.fetch=async url=>{
+    calls++;
+    assert.equal(url,"https://rdap.verisign.com/com/v1/domain/sample.com");
+    return Response.json({objectClassName:"domain",ldhName:"SAMPLE.COM"});
+  };
+  assert.equal(await registration("foo.com?a=1"),"unknown");
+  assert.equal(await registration("foo.org"),"unknown");
+  assert.equal(await registration("sample.com"),"registered");
+  assert.equal(calls,1);
+  globalThis.fetch=async()=>new Response(null,{status:404,headers:{"content-type":"application/rdap+json"}});
+  assert.equal(await registration("sample.net"),"absent");
+  globalThis.fetch=async()=>new Response(null,{status:429});
+  assert.equal(await registration("sample.net"),"unknown");
+} finally {globalThis.fetch=original;}
+console.log("Market filtering, 120 unique results and registration status tests passed");

@@ -1,0 +1,9 @@
+{
+  "JO": ["Jordan","الأردن"], "SA": ["Saudi Arabia","السعودية"],
+  "AE": ["United Arab Emirates","الإمارات"], "EG": ["Egypt","مصر"],
+  "BH": ["Bahrain","البحرين"], "KW": ["Kuwait","الكويت"],
+  "QA": ["Qatar","قطر"], "OM": ["Oman","عُمان"],
+  "US": ["United States","الولايات المتحدة"], "GB": ["United Kingdom","المملكة المتحدة"],
+  "IN": ["India","الهند"], "DE": ["Germany","ألمانيا"],
+  "CA": ["Canada","كندا"], "FR": ["France","فرنسا"], "AU": ["Australia","أستراليا"]
+}

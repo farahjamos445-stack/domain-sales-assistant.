@@ -1,6 +1,6 @@
 // Only research public organization records. No recipient probes or guessed addresses.
 const roles = [
-  "partnerships", "partnership", "business", "bizdev", "bd",
+  "partnerships", "partnership", "business", "bizdev", "bd", "marketing", "commercial", "alliances", "growth",
   "hello", "contact", "contacts", "info", "enquiries", "inquiries", "sales",
 ];
 const label = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;

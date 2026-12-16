@@ -1,4 +1,5 @@
 import sectors from "./sectors.json" with { type: "json" };
+import markets from "./markets.json" with { type: "json" };
 import { search } from "./search.mjs";
 import { checkMX } from "./contacts.mjs";
 const allowed = [
@@ -31,7 +32,7 @@ Deno.serve(async (req) => {
     if (!user.ok || !(await user.json()).email_confirmed_at)
       return reply({}, 401);
     if (Number(req.headers.get("content-length")) > 1400) return reply({}, 413);
-    const { term, lang, consent, ai, contacts, verifyLead, domainId } = await req.json().catch(() => ({}));
+    const { term, batch = 0, market = "", lang, consent, ai, contacts, verifyLead, domainId } = await req.json().catch(() => ({}));
     if (verifyLead !== undefined) {
       if (typeof verifyLead !== "string" ||
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(verifyLead))
@@ -57,6 +58,8 @@ Deno.serve(async (req) => {
     }
     if (
       consent !== true ||
+      !Number.isInteger(batch) || batch < 0 || batch > 3 ||
+      typeof market !== "string" || (market !== "" && !Object.hasOwn(markets, market)) ||
       typeof term !== "string" ||
       !Object.hasOwn(sectors, term) ||
       !["en", "ar"].includes(lang)
@@ -80,7 +83,7 @@ Deno.serve(async (req) => {
       ai === true && Deno.env.get("GEMINI_FREE_ONLY") === "true"
         ? Deno.env.get("GEMINI_API_KEY")
         : undefined;
-    return reply(await search({ term, lang, contacts: contacts === true }, key));
+    return reply(await search({ term, lang, batch, market, country: markets[market as keyof typeof markets]?.[0] || "", contacts: contacts === true }, key));
   } catch {
     return reply({}, 503);
   }

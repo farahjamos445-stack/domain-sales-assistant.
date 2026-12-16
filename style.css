@@ -2102,3 +2102,37 @@ html[dir="rtl"] .composer svg {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Domain tools and research evidence */
+.lab { padding-block:42px; scroll-margin-top:16px; }
+.labTitle { margin-bottom:22px; }
+.labTitle h2 { font-size:clamp(22px, 3vw, 32px); }
+.labTitle i { display:grid;place-items:center;color:var(--accent); }
+.labGrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(18px,4vw,55px); align-items:start; padding:clamp(17px,3.2vw,40px); border:1px solid var(--line);border-radius:24px; background:var(--card); }
+.labGrid .stack {gap:16px}
+.labGrid form .flex {align-items:end}
+.labGrid form .flex label:first-child {flex:1;min-width:120px}
+.labGrid form .flex label:last-child {width:auto}
+.labGrid input {direction:ltr; text-align:left}
+.labTabs { gap:6px; }
+.labTabs button {font-size:13px;flex:1; padding:10px 6px}
+.labOutput {border-radius:18px; padding:clamp(15px,2.3vw,29px); background:linear-gradient(135deg,var(--soft),var(--bg2)); border:1px solid var(--line); overflow-wrap:anywhere;}
+.labOutput strong {font-size:clamp(19px,2vw,28px)}
+.labOutput button {font-size:13px;padding:8px 12px}
+.labReport {margin-block-start:12px;}
+.signals span {font-size:12px; color:var(--text); background:var(--card); border-radius:8px; padding:6px 10px;}
+.idea {padding:10px 0; border-bottom:1px solid var(--line);font-weight:650}
+.idea:last-child {border:none}
+.registered {color:var(--warn);font-size:13px}
+.matchEvidence {color:var(--mint);font-size:13px}
+.marketHint {align-self:center}
+.portfolioLab .lab {padding:16px 0}
+.portfolioLab .labGrid {padding:16px;gap:14px}
+@media(max-width:850px){.labGrid{grid-template-columns:minmax(0,1fr)}.lab{padding-block:24px}.labGrid .flex{gap:8px}}
+.domainProgress {display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.domainProgress span {padding:8px;background:var(--bg2);border-radius:10px;color:var(--muted);font-size:12px;}
+.domainProgress strong {display:block;font-size:18px;color:var(--text)}
+.saleTools small {display:block;margin-block:8px 12px;overflow-wrap:anywhere}
+.saleTools button {font-size:12px;padding:8px}
+.labReport .badge {gap:6px}
+@media(max-width:385px){.bottom button{font-size:10px;padding-inline:1px;min-width:0}}
